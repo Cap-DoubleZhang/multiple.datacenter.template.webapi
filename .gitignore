@@ -1,0 +1,31 @@
+# Build & IDE artifacts
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Logs & local SQLite databases
+logs/
+*.log
+*.db
+*.db-shm
+*.db-wal
+
+# Test results & coverage
+TestResults/
+coverage/
+*.trx
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local secrets override
+appsettings.Local.json
+appsettings.*.local.json

@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\multiple.datacenter.template.Common\multiple.datacenter.template.Common.csproj" />
+    <ProjectReference Include="..\multiple.datacenter.template.Domain\multiple.datacenter.template.Domain.csproj" />
+    <ProjectReference Include="..\multiple.datacenter.template.Dto\multiple.datacenter.template.Dto.csproj" />
+    <ProjectReference Include="..\multiple.datacenter.template.Repository\multiple.datacenter.template.Repository.csproj" />
+  </ItemGroup>
+
+</Project>

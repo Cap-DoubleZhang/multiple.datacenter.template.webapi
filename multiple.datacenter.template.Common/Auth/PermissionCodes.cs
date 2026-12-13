@@ -1,0 +1,138 @@
+namespace multiple.datacenter.template.Common.Auth
+{
+    /// <summary>
+    /// 系统内置角色编码与权限标识常量。
+    /// </summary>
+    public static class PermissionCodes
+    {
+        /// <summary>
+        /// 默认超级管理员角色编码（默认拥有全部接口权限）。
+        /// </summary>
+        public const string SuperAdminRoleCode = "super_admin";
+
+        /// <summary>
+        /// 权限策略前缀，与自定义 <see cref="RequirePermissionAttribute"/> 及策略提供器配合使用。
+        /// </summary>
+        public const string PolicyPrefix = "Permission:";
+
+        /// <summary>
+        /// 系统用户模块权限前缀。
+        /// </summary>
+        public const string SysUserPrefix = "sys:user";
+
+        /// <summary>
+        /// 系统用户查询权限标识。
+        /// </summary>
+        public const string SysUserList = "sys:user:list";
+
+        /// <summary>
+        /// 系统用户新增权限标识。
+        /// </summary>
+        public const string SysUserCreate = "sys:user:create";
+
+        /// <summary>
+        /// 系统用户修改权限标识。
+        /// </summary>
+        public const string SysUserUpdate = "sys:user:update";
+
+        /// <summary>
+        /// 系统用户删除权限标识。
+        /// </summary>
+        public const string SysUserDelete = "sys:user:delete";
+
+        /// <summary>
+        /// 系统用户分配角色权限标识。
+        /// </summary>
+        public const string SysUserAssignRole = "sys:user:assign-role";
+
+        /// <summary>
+        /// 系统用户分配直授菜单/按钮权限标识。
+        /// </summary>
+        public const string SysUserAssignMenu = "sys:user:assign-menu";
+
+        /// <summary>
+        /// 系统用户重置密码权限标识。
+        /// </summary>
+        public const string SysUserResetPassword = "sys:user:reset-password";
+
+        /// <summary>
+        /// 系统角色模块权限前缀。
+        /// </summary>
+        public const string SysRolePrefix = "sys:role";
+
+        /// <summary>
+        /// 系统角色查询权限标识。
+        /// </summary>
+        public const string SysRoleList = "sys:role:list";
+
+        /// <summary>
+        /// 系统角色新增权限标识。
+        /// </summary>
+        public const string SysRoleCreate = "sys:role:create";
+
+        /// <summary>
+        /// 系统角色修改权限标识。
+        /// </summary>
+        public const string SysRoleUpdate = "sys:role:update";
+
+        /// <summary>
+        /// 系统角色删除权限标识。
+        /// </summary>
+        public const string SysRoleDelete = "sys:role:delete";
+
+        /// <summary>
+        /// 系统角色分配菜单/按钮权限标识。
+        /// </summary>
+        public const string SysRoleAssignMenu = "sys:role:assign-menu";
+
+        /// <summary>
+        /// 系统菜单模块权限前缀。
+        /// </summary>
+        public const string SysMenuPrefix = "sys:menu";
+
+        /// <summary>
+        /// 系统菜单查询权限标识。
+        /// </summary>
+        public const string SysMenuList = "sys:menu:list";
+
+        /// <summary>
+        /// 系统菜单新增权限标识。
+        /// </summary>
+        public const string SysMenuCreate = "sys:menu:create";
+
+        /// <summary>
+        /// 系统菜单修改权限标识。
+        /// </summary>
+        public const string SysMenuUpdate = "sys:menu:update";
+
+        /// <summary>
+        /// 系统菜单删除权限标识。
+        /// </summary>
+        public const string SysMenuDelete = "sys:menu:delete";
+
+        /// <summary>
+        /// 数据中心数据库状态查看权限标识。
+        /// </summary>
+        public const string SysDataCenterStatus = "sys:datacenter:status";
+
+        /// <summary>
+        /// 数据中心数据库初始化/同步表结构权限标识。
+        /// </summary>
+        public const string SysDataCenterInit = "sys:datacenter:init";
+
+        /// <summary>
+        /// 审计日志模块权限前缀。
+        /// </summary>
+        public const string SysAuditLogPrefix = "sys:audit-log";
+
+        /// <summary>
+        /// 审计日志查询权限标识。
+        /// </summary>
+        public const string SysAuditLogList = "sys:audit-log:list";
+
+        /// <summary>
+        /// 审计日志删除/清理权限标识。
+        /// </summary>
+        public const string SysAuditLogDelete = "sys:audit-log:delete";
+    }
+}
