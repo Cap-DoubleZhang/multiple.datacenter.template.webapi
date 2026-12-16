@@ -34,9 +34,14 @@ namespace multiple.datacenter.template.Controllers
         private readonly ITenantContext _tenantContext;
 
         /// <summary>
-        /// SqlSugar 多租户配置监控器，用于校验账套合法性及读取租户 Claim 类型。
+        /// SqlSugar 多租户配置监控器，用于读取租户 Claim 类型。
         /// </summary>
         private readonly IOptionsMonitor<SqlSugarOptions> _sqlSugarOptions;
+
+        /// <summary>
+        /// 运行时账套连接提供器，用于统一校验静态与动态账套的存在性、启用状态及有效期。
+        /// </summary>
+        private readonly ITenantConnectionProvider _tenantConnectionProvider;
 
         /// <summary>
         /// 初始化系统用户管理控制器。
@@ -44,15 +49,18 @@ namespace multiple.datacenter.template.Controllers
         /// <param name="sysUserService">系统用户业务服务</param>
         /// <param name="tenantContext">当前请求的租户上下文</param>
         /// <param name="sqlSugarOptions">SqlSugar 多租户配置监控器</param>
+        /// <param name="tenantConnectionProvider">运行时账套连接提供器</param>
         public SysUserController(
             ISysUserService sysUserService,
             ITenantContext tenantContext,
-            IOptionsMonitor<SqlSugarOptions> sqlSugarOptions)
+            IOptionsMonitor<SqlSugarOptions> sqlSugarOptions,
+            ITenantConnectionProvider tenantConnectionProvider)
             : base(sysUserService)
         {
             _sysUserService = sysUserService;
             _tenantContext = tenantContext;
             _sqlSugarOptions = sqlSugarOptions;
+            _tenantConnectionProvider = tenantConnectionProvider;
         }
 
         /// <summary>
@@ -73,16 +81,27 @@ namespace multiple.datacenter.template.Controllers
                 var sqlSugarOptions = _sqlSugarOptions.CurrentValue;
                 string? tenantId = null;
 
-                // 优先采用登录请求体显式指定的账套，并校验其已在配置中注册
+                // 优先采用登录请求体显式指定的账套，并校验其已注册、启用且未过期
                 if (!string.IsNullOrWhiteSpace(input.TenantId))
                 {
                     var requestedTenantId = input.TenantId.Trim();
-                    if (!sqlSugarOptions.IsKnownTenant(requestedTenantId))
+                    var resolution = _tenantConnectionProvider.Resolve(requestedTenantId);
+                    if (!resolution.IsFound)
                     {
                         return BadRequest(new { message = $"未知账套 '{requestedTenantId}'。" });
                     }
 
-                    tenantId = requestedTenantId;
+                    if (resolution.IsExpired)
+                    {
+                        return BadRequest(new { message = $"账套 '{resolution.TenantId}' 已过期。" });
+                    }
+
+                    if (!resolution.IsEnabled)
+                    {
+                        return BadRequest(new { message = $"账套 '{resolution.TenantId}' 已被禁用。" });
+                    }
+
+                    tenantId = resolution.TenantId;
                 }
                 else if (!string.IsNullOrWhiteSpace(_tenantContext.TenantId))
                 {

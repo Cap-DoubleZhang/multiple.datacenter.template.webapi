@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using multiple.datacenter.template.Domain.SystemEntities;
+using multiple.datacenter.template.Dto.System;
 
 namespace multiple.datacenter.template.ServiceExtensions
 {
@@ -27,10 +28,9 @@ namespace multiple.datacenter.template.ServiceExtensions
             // 启用对象引用追踪，防止存在循环引用或树形父子导航属性的对象在映射时发生栈溢出
             TypeAdapterConfig.GlobalSettings.Default.PreserveReference(true);
 
-            // 扩展点：在此处按需注册特定实体与 DTO 之间的显式字段映射规则
-            //TypeAdapterConfig<SysUser, SysUserDto>.NewConfig()
-            //    .Map(dest => dest.DestinationProperty, src => src.SourceProperty)
-            //    .Map(dest => dest.AnotherProperty, src => src.AnotherProperty);
+            // 系统账套实体映射：绝不暴露密码密文，仅映射是否存在已保存的自定义数据库密码标记
+            TypeAdapterConfig<SysTenant, SysTenantResultDto>.NewConfig()
+                .Map(dest => dest.HasDbPassword, src => src.UseCustomServer && !string.IsNullOrWhiteSpace(src.DbPasswordEncrypted));
         }
     }
 }

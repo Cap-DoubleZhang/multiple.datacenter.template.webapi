@@ -4,6 +4,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using multiple.datacenter.template.Common.Auth;
+using multiple.datacenter.template.Core;
 using multiple.datacenter.template.Core.UnitOfWork;
 using multiple.datacenter.template.Domain.SystemEntities;
 using multiple.datacenter.template.Dto;
@@ -78,6 +79,11 @@ namespace multiple.datacenter.template.Service.System
         private readonly IUserSecurityService _userSecurityService;
 
         /// <summary>
+        /// 运行时账套连接提供器，用于在刷新令牌时校验绑定账套是否仍可用。
+        /// </summary>
+        private readonly ITenantConnectionProvider? _tenantConnectionProvider;
+
+        /// <summary>
         /// 初始化系统用户服务实例。
         /// </summary>
         /// <param name="sysUserRepository">系统用户仓储</param>
@@ -90,6 +96,7 @@ namespace multiple.datacenter.template.Service.System
         /// <param name="jwtTokenService">JWT 令牌签发服务</param>
         /// <param name="unitOfWork">工作单元</param>
         /// <param name="userSecurityService">用户安全快照缓存服务</param>
+        /// <param name="tenantConnectionProvider">运行时账套连接提供器（可选）</param>
         public SysUserService(
             ISysUserRepository sysUserRepository,
             ISysRoleRepository sysRoleRepository,
@@ -100,7 +107,8 @@ namespace multiple.datacenter.template.Service.System
             ISysRefreshTokenRepository sysRefreshTokenRepository,
             IJwtTokenService jwtTokenService,
             IUnitOfWork unitOfWork,
-            IUserSecurityService userSecurityService)
+            IUserSecurityService userSecurityService,
+            ITenantConnectionProvider? tenantConnectionProvider = null)
             : base(sysUserRepository)
         {
             _sysUserRepository = sysUserRepository;
@@ -113,6 +121,7 @@ namespace multiple.datacenter.template.Service.System
             _jwtTokenService = jwtTokenService;
             _unitOfWork = unitOfWork;
             _userSecurityService = userSecurityService;
+            _tenantConnectionProvider = tenantConnectionProvider;
         }
 
         /// <summary>
@@ -488,13 +497,23 @@ namespace multiple.datacenter.template.Service.System
                 throw new UnauthorizedAccessException("刷新令牌已过期，请重新登录。");
             }
 
-            // 4. 用户状态校验：若用户已被删除或禁用，则吊销其全部刷新令牌并拒绝续期
+            // 4. 用户与绑定账套状态校验：若用户已被删除或禁用，或绑定账套已失效，则拒绝续期
             var user = await _sysUserRepository.GetByIdAsync(storedToken.UserId, cancellationToken);
             if (user is null || !user.IsEnabled)
             {
                 await _sysRefreshTokenRepository.RevokeAllByUserIdAsync(storedToken.UserId, normalizedIp, cancellationToken);
                 _userSecurityService.InvalidateUser(storedToken.UserId);
                 throw new UnauthorizedAccessException("当前用户不存在或已被禁用，请重新登录。");
+            }
+
+            if (!string.IsNullOrWhiteSpace(storedToken.TenantId) && _tenantConnectionProvider is not null)
+            {
+                var resolution = _tenantConnectionProvider.Resolve(storedToken.TenantId);
+                if (!resolution.IsAvailable)
+                {
+                    await _sysRefreshTokenRepository.RevokeAsync(storedToken.Id, normalizedIp, cancellationToken: cancellationToken);
+                    throw new UnauthorizedAccessException($"账套 '{storedToken.TenantId}' 不可用或已禁用，请重新登录。");
+                }
             }
 
             // 5. 令牌轮换：在数据中心库事务内原子吊销旧令牌（通过受影响行数防并发重复消费）并签发新刷新令牌

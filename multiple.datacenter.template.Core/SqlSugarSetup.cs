@@ -71,6 +71,9 @@ namespace multiple.datacenter.template.Core
             // 当前请求的账套 ID 保存在 Scoped 上下文中，供 SqlSugarClient 工厂读取。
             services.TryAddScoped<ITenantContext, TenantContext>();
 
+            // 默认注册静态账套连接提供器；服务层会注册接入数据中心 Sys_Tenant 表的动态实现覆盖之。
+            services.TryAddSingleton<ITenantConnectionProvider, OptionsTenantConnectionProvider>();
+
             // 每个请求创建一个 SqlSugarClient，同时包含当前账套连接（若已指定）与数据中心连接。
             services.AddScoped<ISqlSugarClient>(CreateClient);
 
@@ -212,6 +215,25 @@ namespace multiple.datacenter.template.Core
         }
 
         /// <summary>
+        /// 扫描指定程序集中所有非数据中心（即归属租户账套库）的业务实体类型。
+        /// </summary>
+        /// <param name="entityAssembly">领域实体所在程序集。</param>
+        /// <param name="baseEntityType">可选基类约束（例如 <c>EntityExtend</c>）；为空时不限制基类。</param>
+        /// <returns>按类型名称字典序排列的业务实体类型数组。</returns>
+        public static Type[] GetTenantBusinessEntityTypes(Assembly entityAssembly, Type? baseEntityType = null)
+        {
+            return entityAssembly
+                .GetTypes()
+                .Where(t =>
+                    t.IsClass &&
+                    !t.IsAbstract &&
+                    (baseEntityType is null || (t != baseEntityType && baseEntityType.IsAssignableFrom(t))) &&
+                    !IsDataCenterEntity(t))
+                .OrderBy(t => t.Name, StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        /// <summary>
         /// 获取实体类对应的数据库表名（优先读取 <see cref="SugarTable"/> 特性，未配置时回退为类名）。
         /// </summary>
         /// <param name="entityType">领域实体类型。</param>
@@ -254,6 +276,51 @@ namespace multiple.datacenter.template.Core
         }
 
         /// <summary>
+        /// 为指定账套连接创建独立物理数据库，并按业务实体清单执行 CodeFirst 建表/表结构同步。
+        /// </summary>
+        /// <param name="tenantConfig">目标账套的 SqlSugar 连接配置。</param>
+        /// <param name="entityTypes">待初始化的业务实体类型数组（为空时仅建库并验证连接）。</param>
+        /// <returns>本次同步完成的业务表名列表。</returns>
+        public static List<string> InitializeTenantDatabase(
+            ConnectionConfig tenantConfig,
+            params Type[] entityTypes)
+        {
+            ArgumentNullException.ThrowIfNull(tenantConfig);
+
+            // 若为文件型 SQLite 数据库，先确保父目录存在
+            if (tenantConfig.DbType == DbType.Sqlite)
+            {
+                var sqlitePath = TenantConnectionStringBuilder.TryExtractSqliteFilePath(tenantConfig.ConnectionString);
+                if (!string.IsNullOrWhiteSpace(sqlitePath))
+                {
+                    var dir = Path.GetDirectoryName(sqlitePath);
+                    if (!string.IsNullOrWhiteSpace(dir))
+                    {
+                        Directory.CreateDirectory(dir);
+                    }
+                }
+            }
+
+            using var db = new SqlSugarClient(tenantConfig);
+            db.DbMaintenance.CreateDatabase();
+
+            // 确保目标数据库实际可连通（对 SQLite 无业务表时同时触发物理文件创建）
+            if (!db.Ado.IsValidConnection())
+            {
+                throw new InvalidOperationException($"无法连接到新建的账套数据库 '{tenantConfig.ConfigId}'。");
+            }
+
+            if (entityTypes.Length > 0)
+            {
+                db.CodeFirst.InitTables(entityTypes);
+            }
+
+            return entityTypes
+                .Select(GetTableName)
+                .ToList();
+        }
+
+        /// <summary>
         /// 创建当前请求使用的 <see cref="ISqlSugarClient"/>，并为每个连接挂载审计字段自动填充、SQL 日志和异常日志拦截器。
         /// </summary>
         /// <param name="serviceProvider">当前请求作用域内的服务提供器。</param>
@@ -273,7 +340,44 @@ namespace multiple.datacenter.template.Core
                 .CreateLogger("SqlSugar");
 
             // 2. 构造当前请求的连接列表（首项为默认业务库，同时始终包含数据中心库）
-            var connectionConfigs = options.BuildConnectionConfigs(tenantContext.TenantId);
+            var dataCenterConfig = options.BuildDataCenterConnectionConfig();
+            List<ConnectionConfig> connectionConfigs;
+            if (string.IsNullOrWhiteSpace(tenantContext.TenantId))
+            {
+                connectionConfigs = [dataCenterConfig];
+            }
+            else
+            {
+                var tenantProvider = serviceProvider.GetService<ITenantConnectionProvider>();
+                if (tenantProvider is not null)
+                {
+                    var resolution = tenantProvider.Resolve(tenantContext.TenantId);
+                    if (!resolution.IsFound)
+                    {
+                        throw new InvalidOperationException(
+                            $"SqlSugar tenant '{tenantContext.TenantId}' is not configured.");
+                    }
+
+                    if (resolution.IsExpired)
+                    {
+                        throw new InvalidOperationException(
+                            $"SqlSugar tenant '{tenantContext.TenantId}' has expired.");
+                    }
+
+                    if (!resolution.IsEnabled || resolution.ConnectionConfig is null)
+                    {
+                        throw new InvalidOperationException(
+                            $"SqlSugar tenant '{tenantContext.TenantId}' is disabled.");
+                    }
+
+                    connectionConfigs = [resolution.ConnectionConfig, dataCenterConfig];
+                }
+                else
+                {
+                    connectionConfigs = options.BuildConnectionConfigs(tenantContext.TenantId);
+                }
+            }
+
             var client = new SqlSugarClient(connectionConfigs, db =>
             {
                 // 3. 遍历当前客户端挂载的每一个连接，分别注册数据审计拦截、SQL 调试日志与异常日志钩子
@@ -414,6 +518,11 @@ namespace multiple.datacenter.template.Core
         /// 存放租户 ID 的 Claim 名称；优先于请求头读取。
         /// </summary>
         public string? TenantClaimType { get; set; } = "tenant_id";
+
+        /// <summary>
+        /// 自定义账套数据库密码的 AES-256-GCM 加密主密钥（生产环境务必通过环境变量或密钥托管服务覆盖）。
+        /// </summary>
+        public string? CredentialEncryptionKey { get; set; }
 
         /// <summary>
         /// 已配置的租户连接列表。

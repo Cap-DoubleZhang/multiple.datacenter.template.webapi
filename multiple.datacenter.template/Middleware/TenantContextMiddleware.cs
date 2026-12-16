@@ -18,21 +18,29 @@ namespace multiple.datacenter.template.Middleware
         private readonly RequestDelegate _next;
 
         /// <summary>
-        /// SqlSugar 多租户配置监控器，用于热读取已注册账套列表、Claim 类型与请求头名称。
+        /// SqlSugar 多租户配置监控器，用于热读取 Claim 类型与请求头名称。
         /// </summary>
         private readonly IOptionsMonitor<SqlSugarOptions> _options;
+
+        /// <summary>
+        /// 运行时账套连接提供器，统一校验数据中心动态账套与静态配置账套的存在性、启用状态及有效期。
+        /// </summary>
+        private readonly ITenantConnectionProvider _tenantConnectionProvider;
 
         /// <summary>
         /// 初始化租户上下文解析中间件。
         /// </summary>
         /// <param name="next">请求管道中的下一个中间件委托</param>
         /// <param name="options">SqlSugar 多租户配置监控器</param>
+        /// <param name="tenantConnectionProvider">运行时账套连接提供器</param>
         public TenantContextMiddleware(
             RequestDelegate next,
-            IOptionsMonitor<SqlSugarOptions> options)
+            IOptionsMonitor<SqlSugarOptions> options,
+            ITenantConnectionProvider tenantConnectionProvider)
         {
             _next = next;
             _options = options;
+            _tenantConnectionProvider = tenantConnectionProvider;
         }
 
         /// <summary>
@@ -43,26 +51,61 @@ namespace multiple.datacenter.template.Middleware
         /// <returns>表示异步中间件执行过程的任务</returns>
         public async Task InvokeAsync(HttpContext context, ITenantContext tenantContext)
         {
-            // 1. 每次请求读取最新配置，支持 appsettings.json 账套列表热更新
+            // 1. 每次请求读取最新配置，支持 appsettings.json 与数据中心动态账套热更新
             var options = _options.CurrentValue;
             var tenantId = ResolveTenantId(context, options);
 
-            // 2. 明确指定了未注册的租户时直接短路返回失败响应，避免落错业务数据库
-            if (tenantId is not null && !options.IsKnownTenant(tenantId))
+            // 2. 明确指定了账套时，统一校验账套存在性、启用状态与有效期，避免落错业务数据库或访问已停用账套
+            if (tenantId is not null)
             {
-                context.Response.StatusCode = StatusCodes.Status200OK;
-                context.Response.ContentType = "application/json; charset=utf-8";
-                await context.Response.WriteAsJsonAsync(
-                    ApiResponse.Fail(
+                var resolution = _tenantConnectionProvider.Resolve(tenantId);
+                if (!resolution.IsFound)
+                {
+                    await WriteFailureAsync(
+                        context,
                         $"未配置的账套 '{tenantId}'。",
-                        StatusCodes.Status400BadRequest,
-                        traceId: context.ResolveTraceId()));
-                return;
+                        StatusCodes.Status400BadRequest);
+                    return;
+                }
+
+                if (resolution.IsExpired)
+                {
+                    await WriteFailureAsync(
+                        context,
+                        $"账套 '{resolution.TenantId}' 已过期。",
+                        StatusCodes.Status403Forbidden);
+                    return;
+                }
+
+                if (!resolution.IsEnabled)
+                {
+                    await WriteFailureAsync(
+                        context,
+                        $"账套 '{resolution.TenantId}' 已被禁用。",
+                        StatusCodes.Status403Forbidden);
+                    return;
+                }
+
+                tenantId = resolution.TenantId;
             }
 
             // 3. 将合法租户（或 null 表示走默认账套）写入当前请求作用域，供 SqlSugarClient 工厂读取
             tenantContext.TenantId = tenantId;
             await _next(context);
+        }
+
+        /// <summary>
+        /// 按项目统一响应规范输出短路失败 JSON。
+        /// </summary>
+        private static async Task WriteFailureAsync(HttpContext context, string message, int businessCode)
+        {
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "application/json; charset=utf-8";
+            await context.Response.WriteAsJsonAsync(
+                ApiResponse.Fail(
+                    message,
+                    businessCode,
+                    traceId: context.ResolveTraceId()));
         }
 
         /// <summary>

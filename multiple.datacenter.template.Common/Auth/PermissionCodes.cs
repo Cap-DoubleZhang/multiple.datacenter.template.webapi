@@ -121,6 +121,36 @@ namespace multiple.datacenter.template.Common.Auth
         public const string SysDataCenterInit = "sys:datacenter:init";
 
         /// <summary>
+        /// 业务用户模块权限前缀。
+        /// </summary>
+        public const string SysBusinessUserPrefix = "sys:business-user";
+
+        /// <summary>
+        /// 业务用户查询权限标识。
+        /// </summary>
+        public const string SysBusinessUserList = "sys:business-user:list";
+
+        /// <summary>
+        /// 业务用户新增权限标识。
+        /// </summary>
+        public const string SysBusinessUserCreate = "sys:business-user:create";
+
+        /// <summary>
+        /// 业务用户修改权限标识。
+        /// </summary>
+        public const string SysBusinessUserUpdate = "sys:business-user:update";
+
+        /// <summary>
+        /// 业务用户删除权限标识。
+        /// </summary>
+        public const string SysBusinessUserDelete = "sys:business-user:delete";
+
+        /// <summary>
+        /// 业务用户禁用/启用权限标识。
+        /// </summary>
+        public const string SysBusinessUserDisable = "sys:business-user:disable";
+
+        /// <summary>
         /// 审计日志模块权限前缀。
         /// </summary>
         public const string SysAuditLogPrefix = "sys:audit-log";
@@ -134,5 +164,40 @@ namespace multiple.datacenter.template.Common.Auth
         /// 审计日志删除/清理权限标识。
         /// </summary>
         public const string SysAuditLogDelete = "sys:audit-log:delete";
+
+        /// <summary>
+        /// 系统账套模块权限前缀。
+        /// </summary>
+        public const string SysTenantPrefix = "sys:tenant";
+
+        /// <summary>
+        /// 系统账套查询权限标识。
+        /// </summary>
+        public const string SysTenantList = "sys:tenant:list";
+
+        /// <summary>
+        /// 系统账套新增权限标识。
+        /// </summary>
+        public const string SysTenantCreate = "sys:tenant:create";
+
+        /// <summary>
+        /// 系统账套修改权限标识。
+        /// </summary>
+        public const string SysTenantUpdate = "sys:tenant:update";
+
+        /// <summary>
+        /// 系统账套删除权限标识。
+        /// </summary>
+        public const string SysTenantDelete = "sys:tenant:delete";
+
+        /// <summary>
+        /// 系统账套启用/禁用权限标识。
+        /// </summary>
+        public const string SysTenantDisable = "sys:tenant:disable";
+
+        /// <summary>
+        /// 系统账套数据库初始化/同步表与连接测试权限标识。
+        /// </summary>
+        public const string SysTenantInit = "sys:tenant:init";
     }
 }

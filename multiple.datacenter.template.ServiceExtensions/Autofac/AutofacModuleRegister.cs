@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Autofac.Extras.DynamicProxy;
 using multiple.datacenter.template.Common.Auth;
+using multiple.datacenter.template.Core;
 using multiple.datacenter.template.IService;
 using multiple.datacenter.template.Repository;
 using multiple.datacenter.template.Service;
@@ -38,15 +39,19 @@ namespace multiple.datacenter.template.ServiceExtensions
                 .InterceptedBy(aopTypes)
                 .InstancePerDependency();
 
-            // 3. 用户安全与权限缓存服务以单例注册，保证缓存失效信号跨请求全局生效，且避免被批量扫描覆盖生命周期
+            // 3. 用户安全与权限缓存服务、动态账套连接提供器以单例注册，保证缓存失效信号跨请求全局生效，且避免被批量扫描覆盖生命周期
             builder.RegisterType<UserSecurityService>()
                 .As<IUserSecurityService>()
                 .SingleInstance();
 
-            // 4. 通过锚点类型获取 Service 程序集并批量注册业务服务（排除已单独注册的单例安全服务），启用属性注入与 AOP 拦截
+            builder.RegisterType<TenantConnectionProvider>()
+                .As<ITenantConnectionProvider>()
+                .SingleInstance();
+
+            // 4. 通过锚点类型获取 Service 程序集并批量注册业务服务（排除已单独注册的单例基础设施服务），启用属性注入与 AOP 拦截
             var servicesAssembly = typeof(SysUserService).Assembly;
             builder.RegisterAssemblyTypes(servicesAssembly)
-                .Where(t => t != typeof(UserSecurityService))
+                .Where(t => t != typeof(UserSecurityService) && t != typeof(TenantConnectionProvider))
                 .AsImplementedInterfaces()
                 .InstancePerDependency()
                 .PropertiesAutowired()

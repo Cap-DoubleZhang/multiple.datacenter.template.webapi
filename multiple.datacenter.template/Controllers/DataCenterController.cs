@@ -102,6 +102,11 @@ namespace multiple.datacenter.template.Controllers
         private readonly ISysMenuService _sysMenuService;
 
         /// <summary>
+        /// 运行时账套连接提供器，用于在建表完成后刷新动态账套缓存并统计当前生效账套数。
+        /// </summary>
+        private readonly ITenantConnectionProvider _tenantConnectionProvider;
+
+        /// <summary>
         /// 初始化数据中心管理控制器。
         /// </summary>
         /// <param name="serviceProvider">依赖注入服务提供程序</param>
@@ -118,6 +123,7 @@ namespace multiple.datacenter.template.Controllers
         /// <param name="sysUserService">系统用户业务服务</param>
         /// <param name="sysRoleService">系统角色业务服务</param>
         /// <param name="sysMenuService">系统菜单业务服务</param>
+        /// <param name="tenantConnectionProvider">运行时账套连接提供器</param>
         public DataCenterController(
             IServiceProvider serviceProvider,
             ISqlSugarClient sqlSugarClient,
@@ -132,7 +138,8 @@ namespace multiple.datacenter.template.Controllers
             ISysRoleMenuRepository sysRoleMenuRepository,
             ISysUserService sysUserService,
             ISysRoleService sysRoleService,
-            ISysMenuService sysMenuService)
+            ISysMenuService sysMenuService,
+            ITenantConnectionProvider tenantConnectionProvider)
         {
             _serviceProvider = serviceProvider;
             _sqlSugarClient = sqlSugarClient;
@@ -148,6 +155,7 @@ namespace multiple.datacenter.template.Controllers
             _sysUserService = sysUserService;
             _sysRoleService = sysRoleService;
             _sysMenuService = sysMenuService;
+            _tenantConnectionProvider = tenantConnectionProvider;
         }
 
         /// <summary>
@@ -180,6 +188,7 @@ namespace multiple.datacenter.template.Controllers
                 typeof(EntityExtend).Assembly,
                 typeof(EntityExtend));
             _serviceProvider.InitializeDataCenterTables(entityTypes);
+            _tenantConnectionProvider.InvalidateCache();
 
             var initializedTables = entityTypes
                 .Select(SqlSugarSetup.GetTableName)
@@ -320,7 +329,7 @@ namespace multiple.datacenter.template.Controllers
             {
                 ConfigId = SqlSugarSetup.DataCenterConfigId,
                 DbType = options.DbType.ToString(),
-                ConfiguredTenantCount = options.Tenants?.Count ?? 0,
+                ConfiguredTenantCount = _tenantConnectionProvider.GetConfiguredTenantCount(),
                 Tables = tables
             });
         }
@@ -483,6 +492,42 @@ namespace multiple.datacenter.template.Controllers
             menuIds.Add(auditLogMenu.Id);
             if (auditLogMenu.Created) createdCount++;
 
+            var businessUserMenu = await EnsureMenuAsync(new SysMenuSaveDto
+            {
+                ParentId = systemMenu.Id,
+                MenuCode = "system:business-user",
+                MenuName = "业务用户",
+                MenuType = 2,
+                RoutePath = "/system/business-user",
+                Component = "system/business-user/index",
+                PermCode = PermissionCodes.SysBusinessUserList,
+                Icon = "Avatar",
+                SortOrder = 5,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "业务用户信息管理"
+            });
+            menuIds.Add(businessUserMenu.Id);
+            if (businessUserMenu.Created) createdCount++;
+
+            var tenantMenu = await EnsureMenuAsync(new SysMenuSaveDto
+            {
+                ParentId = systemMenu.Id,
+                MenuCode = "system:tenant",
+                MenuName = "账套管理",
+                MenuType = 2,
+                RoutePath = "/system/tenant",
+                Component = "system/tenant/index",
+                PermCode = PermissionCodes.SysTenantList,
+                Icon = "OfficeBuilding",
+                SortOrder = 6,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "多账套管理与初始化"
+            });
+            menuIds.Add(tenantMenu.Id);
+            if (tenantMenu.Created) createdCount++;
+
             // 3. 确保各业务模块下的三级按钮权限与数据中心运维权限
             var buttons = new[]
             {
@@ -507,6 +552,19 @@ namespace multiple.datacenter.template.Controllers
 
                 // 审计日志按钮权限
                 BuildButton(auditLogMenu.Id, "system:audit-log:delete", "清理审计日志", PermissionCodes.SysAuditLogDelete, 1),
+
+                // 业务用户按钮权限
+                BuildButton(businessUserMenu.Id, "system:business-user:create", "新增业务用户", PermissionCodes.SysBusinessUserCreate, 1),
+                BuildButton(businessUserMenu.Id, "system:business-user:update", "编辑业务用户", PermissionCodes.SysBusinessUserUpdate, 2),
+                BuildButton(businessUserMenu.Id, "system:business-user:delete", "删除业务用户", PermissionCodes.SysBusinessUserDelete, 3),
+                BuildButton(businessUserMenu.Id, "system:business-user:disable", "启停业务用户", PermissionCodes.SysBusinessUserDisable, 4),
+
+                // 账套管理按钮权限
+                BuildButton(tenantMenu.Id, "system:tenant:create", "新建账套", PermissionCodes.SysTenantCreate, 1),
+                BuildButton(tenantMenu.Id, "system:tenant:update", "编辑账套", PermissionCodes.SysTenantUpdate, 2),
+                BuildButton(tenantMenu.Id, "system:tenant:delete", "删除账套", PermissionCodes.SysTenantDelete, 3),
+                BuildButton(tenantMenu.Id, "system:tenant:disable", "启停账套", PermissionCodes.SysTenantDisable, 4),
+                BuildButton(tenantMenu.Id, "system:tenant:init", "初始化账套库", PermissionCodes.SysTenantInit, 5),
 
                 // 数据中心管理权限
                 BuildButton(systemMenu.Id, "system:datacenter:status", "数据中心状态", PermissionCodes.SysDataCenterStatus, 10),

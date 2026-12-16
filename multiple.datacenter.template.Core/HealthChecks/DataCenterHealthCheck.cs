@@ -19,12 +19,21 @@ namespace multiple.datacenter.template.Core.HealthChecks
         private readonly IOptionsMonitor<SqlSugarOptions> _optionsMonitor;
 
         /// <summary>
+        /// 运行时账套连接提供器，用于统计数据中心动态账套与静态账套总数。
+        /// </summary>
+        private readonly ITenantConnectionProvider? _tenantConnectionProvider;
+
+        /// <summary>
         /// 初始化数据中心数据库健康检查器。
         /// </summary>
         /// <param name="optionsMonitor">SqlSugar 配置监视器。</param>
-        public DataCenterHealthCheck(IOptionsMonitor<SqlSugarOptions> optionsMonitor)
+        /// <param name="tenantConnectionProvider">可选的账套连接提供器。</param>
+        public DataCenterHealthCheck(
+            IOptionsMonitor<SqlSugarOptions> optionsMonitor,
+            ITenantConnectionProvider? tenantConnectionProvider = null)
         {
             _optionsMonitor = optionsMonitor;
+            _tenantConnectionProvider = tenantConnectionProvider;
         }
 
         /// <summary>
@@ -47,10 +56,13 @@ namespace multiple.datacenter.template.Core.HealthChecks
                 var isValid = db.Ado.IsValidConnection();
 
                 // 组装基础诊断信息（不包含敏感连接字符串），便于运维快速确认数据库类型与租户规模
+                var configuredTenants = _tenantConnectionProvider?.GetConfiguredTenantCount()
+                    ?? options.Tenants?.Count
+                    ?? 0;
                 var data = new Dictionary<string, object>
                 {
                     ["dbType"] = options.DbType.ToString(),
-                    ["configuredTenants"] = options.Tenants?.Count ?? 0
+                    ["configuredTenants"] = configuredTenants
                 };
 
                 return Task.FromResult(isValid
