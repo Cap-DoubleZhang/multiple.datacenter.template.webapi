@@ -333,6 +333,46 @@ namespace multiple.datacenter.template.Tests
             Assert.False(string.IsNullOrWhiteSpace(limitedEnv.GetProperty("traceId").GetString()));
         }
 
+        [Fact]
+        public async Task SwaggerDocument_InDevelopment_GeneratesValidOpenApiWithEnvelopeAndBearerAuth()
+        {
+            using var factory = new TemplateApiFactory(environmentName: "Development");
+            using var client = factory.CreateClient();
+
+            var response = await client.GetAsync("/swagger/v1/swagger.json");
+            response.EnsureSuccessStatusCode();
+
+            var json = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            // 验证 Bearer 安全方案及文档级安全要求已生成
+            var securitySchemes = root.GetProperty("components").GetProperty("securitySchemes");
+            Assert.True(securitySchemes.TryGetProperty("Bearer", out var bearerScheme));
+            Assert.Equal("http", bearerScheme.GetProperty("type").GetString());
+            Assert.Equal("bearer", bearerScheme.GetProperty("scheme").GetString());
+
+            var security = root.GetProperty("security");
+            Assert.Contains(security.EnumerateArray(), item => item.TryGetProperty("Bearer", out _));
+
+            // 验证 ApiResponseOperationFilter 正确包装了接口响应结构
+            var meResponseSchema = root
+                .GetProperty("paths")
+                .GetProperty("/api/SysUser/me")
+                .GetProperty("get")
+                .GetProperty("responses")
+                .GetProperty("200")
+                .GetProperty("content")
+                .GetProperty("application/json")
+                .GetProperty("schema");
+            var envelopeProps = meResponseSchema.GetProperty("properties");
+            Assert.True(envelopeProps.TryGetProperty("success", out _));
+            Assert.True(envelopeProps.TryGetProperty("code", out _));
+            Assert.True(envelopeProps.TryGetProperty("message", out _));
+            Assert.True(envelopeProps.TryGetProperty("data", out _));
+            Assert.True(envelopeProps.TryGetProperty("traceId", out _));
+        }
+
         private static async Task InitializeDataCenterAsync(HttpClient client)
         {
             var resp = await client.PostAsJsonAsync("/api/DataCenter/init", new { });

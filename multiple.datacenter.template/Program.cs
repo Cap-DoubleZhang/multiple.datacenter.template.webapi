@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Serilog;
 using System.Net;
 using System.Threading.RateLimiting;
@@ -249,8 +249,8 @@ builder.Services.AddSwaggerGen(options =>
     }
 
     // 与全局 LongToStringConverter 保持一致，在 Swagger 文档 Schema 中将 long / long? 展示为字符串类型。
-    options.MapType<long>(() => new OpenApiSchema { Type = "string", Format = "int64" });
-    options.MapType<long?>(() => new OpenApiSchema { Type = "string", Format = "int64", Nullable = true });
+    options.MapType<long>(() => new OpenApiSchema { Type = JsonSchemaType.String, Format = "int64" });
+    options.MapType<long?>(() => new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null, Format = "int64" });
 
     // 配置 Swagger UI 顶部 Authorize 按钮使用的 HTTP Bearer (JWT) 认证方案。
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -264,19 +264,9 @@ builder.Services.AddSwaggerGen(options =>
     });
 
     // 为文档中的接口默认附加 Bearer 安全引用声明。
-    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference
-                {
-                    Type = ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
-            },
-            Array.Empty<string>()
-        }
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
     });
 });
 

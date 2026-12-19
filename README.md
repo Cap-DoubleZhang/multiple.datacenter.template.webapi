@@ -1,6 +1,6 @@
-# .NET 8 Multi-Tenant & RBAC Web API Template
+# .NET 10 Multi-Tenant & RBAC Web API Template
 
-基于 **.NET 8 + SqlSugar + Autofac + Mapster + Serilog** 构建的企业级多账套（数据中心 + 租户库）Web API 项目模板。
+基于 **.NET 10 + SqlSugar + Autofac + Mapster + Serilog** 构建的企业级多账套（数据中心 + 租户库）Web API 项目模板。
 
 ## 核心特性
 
