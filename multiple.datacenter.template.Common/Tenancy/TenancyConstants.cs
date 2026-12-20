@@ -16,5 +16,10 @@ namespace multiple.datacenter.template.Common.Tenancy
         /// 数据中心实体所在的命名空间前缀（对应 Domain/SystemEntities 文件夹）。
         /// </summary>
         public const string SystemEntitiesNamespace = "multiple.datacenter.template.Domain.SystemEntities";
+
+        /// <summary>
+        /// 业务账套实体所在的命名空间前缀（对应 Domain/BusinessEntities 文件夹）。
+        /// </summary>
+        public const string BusinessEntitiesNamespace = "multiple.datacenter.template.Domain.BusinessEntities";
     }
 }

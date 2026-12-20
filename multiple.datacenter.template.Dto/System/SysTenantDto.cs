@@ -241,6 +241,18 @@ namespace multiple.datacenter.template.Dto.System
     }
 
     /// <summary>
+    /// 账套数据库初始化入参（仅同步 BusinessEntities 下的业务表结构，不包含种子数据）
+    /// </summary>
+    public class SysTenantInitRequestDto
+    {
+        /// <summary>
+        /// 目标账套编码（可选；未传时自动取当前请求上下文中的账套标识，即 JWT <c>tenant_id</c> Claim 或 <c>X-Tenant-Id</c> 请求头）
+        /// </summary>
+        [StringLength(64, ErrorMessage = "账套编码长度不能超过64")]
+        public string? TenantCode { get; set; }
+    }
+
+    /// <summary>
     /// 账套数据库初始化/业务表同步结果
     /// </summary>
     public class SysTenantInitResultDto

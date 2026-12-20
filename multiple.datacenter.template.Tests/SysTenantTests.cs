@@ -815,6 +815,61 @@ namespace multiple.datacenter.template.Tests
             }
         }
 
+        [Fact]
+        public void TenantBusinessEntityInitialization_OnlyCreatesBusinessEntityTables_WithoutSeedData()
+        {
+            var businessTypes = SqlSugarSetup.GetTenantBusinessEntityTypes(
+                typeof(multiple.datacenter.template.Domain.EntityExtend).Assembly,
+                typeof(multiple.datacenter.template.Domain.EntityExtend));
+
+            Assert.NotEmpty(businessTypes);
+            Assert.All(businessTypes, t => Assert.True(SqlSugarSetup.IsBusinessEntity(t)));
+            Assert.Contains(businessTypes, t => t.Name == "Material");
+            Assert.DoesNotContain(businessTypes, t => t == typeof(SysTenant) || t == typeof(SysUser));
+
+            var tempDir = Path.Combine(Path.GetTempPath(), $"tenant-biz-init-{Guid.NewGuid():N}");
+            var dbPath = Path.Combine(tempDir, "biz_tenant.db");
+            try
+            {
+                var tenantConfig = new ConnectionConfig
+                {
+                    ConfigId = "biz-test",
+                    DbType = DbType.Sqlite,
+                    ConnectionString = $"Data Source={dbPath}",
+                    IsAutoCloseConnection = true
+                };
+
+                var initializedTables = SqlSugarSetup.InitializeTenantDatabase(tenantConfig, businessTypes);
+                Assert.Contains("Material", initializedTables);
+
+                using var db = new SqlSugarClient(tenantConfig);
+                Assert.True(db.DbMaintenance.IsAnyTable("Material", isCache: false));
+                Assert.False(db.DbMaintenance.IsAnyTable("Sys_Tenant", isCache: false));
+                Assert.False(db.DbMaintenance.IsAnyTable("Sys_User", isCache: false));
+
+                var columns = db.DbMaintenance.GetColumnInfosByTableName("Material", isCache: false)
+                    .Select(c => c.DbColumnName)
+                    .ToList();
+                Assert.Contains("MaterialCode", columns, StringComparer.OrdinalIgnoreCase);
+                Assert.Contains("IsEnabled", columns, StringComparer.OrdinalIgnoreCase);
+                Assert.Equal(0, db.Queryable<multiple.datacenter.template.Domain.BusinessEntities.BasicInformation.Material>().Count());
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(tempDir))
+                    {
+                        Directory.Delete(tempDir, recursive: true);
+                    }
+                }
+                catch
+                {
+                    // 忽略 SQLite 临时目录清理延迟异常
+                }
+            }
+        }
+
         private static async Task<JsonElement> LoginAsync(
             HttpClient client,
             string username,

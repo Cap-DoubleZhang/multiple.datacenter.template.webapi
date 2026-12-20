@@ -1,0 +1,6 @@
+@multiple.business.template_HostAddress = http://localhost:5244
+
+GET {{multiple.business.template_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

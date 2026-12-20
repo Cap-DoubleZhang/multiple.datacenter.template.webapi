@@ -31,6 +31,11 @@ namespace multiple.datacenter.template.Core
         public const string SystemEntitiesNamespace = TenancyConstants.SystemEntitiesNamespace;
 
         /// <summary>
+        /// 业务账套实体所在的命名空间前缀（对应 Domain/BusinessEntities 文件夹）。
+        /// </summary>
+        public const string BusinessEntitiesNamespace = TenancyConstants.BusinessEntitiesNamespace;
+
+        /// <summary>
         /// 注册 SqlSugar 和当前请求的租户（账套）上下文。
         /// SqlSugarClient 使用 Scoped 生命周期，同时挂载数据中心连接与当前账套连接，
         /// 保证同一请求内共享连接和事务，不同请求之间不会发生串库。
@@ -215,7 +220,21 @@ namespace multiple.datacenter.template.Core
         }
 
         /// <summary>
-        /// 扫描指定程序集中所有非数据中心（即归属租户账套库）的业务实体类型。
+        /// 判断实体类型是否属于业务账套表。
+        /// 规则：位于 <see cref="BusinessEntitiesNamespace"/> 命名空间及其子命名空间下，且未显式路由至数据中心库。
+        /// </summary>
+        /// <param name="entityType">待判定的领域实体类型。</param>
+        /// <returns>属于业务实体时返回 <see langword="true"/>，否则返回 <see langword="false"/>。</returns>
+        public static bool IsBusinessEntity(Type entityType)
+        {
+            return entityType.Namespace is not null &&
+                (string.Equals(entityType.Namespace, BusinessEntitiesNamespace, StringComparison.Ordinal) ||
+                 entityType.Namespace.StartsWith(BusinessEntitiesNamespace + ".", StringComparison.Ordinal)) &&
+                !IsDataCenterEntity(entityType);
+        }
+
+        /// <summary>
+        /// 扫描指定程序集中所有位于 <see cref="BusinessEntitiesNamespace"/>（对应 Domain/BusinessEntities）下的业务实体类型。
         /// </summary>
         /// <param name="entityAssembly">领域实体所在程序集。</param>
         /// <param name="baseEntityType">可选基类约束（例如 <c>EntityExtend</c>）；为空时不限制基类。</param>
@@ -228,7 +247,7 @@ namespace multiple.datacenter.template.Core
                     t.IsClass &&
                     !t.IsAbstract &&
                     (baseEntityType is null || (t != baseEntityType && baseEntityType.IsAssignableFrom(t))) &&
-                    !IsDataCenterEntity(t))
+                    IsBusinessEntity(t))
                 .OrderBy(t => t.Name, StringComparer.Ordinal)
                 .ToArray();
         }

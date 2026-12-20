@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\multiple.datacenter.template.Domain\multiple.datacenter.template.Domain.csproj" />
+    <ProjectReference Include="..\multiple.datacenter.template.Dto\multiple.datacenter.template.Dto.csproj" />
+    <ProjectReference Include="..\multiple.datacenter.template.IService\multiple.datacenter.template.IService.csproj" />
+    <ProjectReference Include="..\multiple.datacenter.template\multiple.datacenter.template.csproj" />
+  </ItemGroup>
+
+</Project>
