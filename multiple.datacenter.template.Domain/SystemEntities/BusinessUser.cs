@@ -52,5 +52,29 @@ namespace multiple.datacenter.template.Domain.SystemEntities
         /// </summary>
         [SugarColumn(ColumnDescription = "用户描述/备注", Length = 500, IsNullable = true)]
         public string? Descripts { get; set; }
+
+        /// <summary>
+        /// 累计登录成功次数
+        /// </summary>
+        [SugarColumn(ColumnDescription = "登录次数", DefaultValue = "0")]
+        public int LoginTimes { get; set; }
+
+        /// <summary>
+        /// 最近一次登录时间
+        /// </summary>
+        [SugarColumn(ColumnDescription = "最近登录时间", IsNullable = true)]
+        public DateTime? LastLoginTime { get; set; }
+
+        /// <summary>
+        /// 最近一次登录客户端 IP 地址
+        /// </summary>
+        [SugarColumn(ColumnDescription = "最近登录IP", Length = 64, IsNullable = true)]
+        public string? LastLoginIP { get; set; }
+
+        /// <summary>
+        /// 令牌版本号（退出登录、修改/重置密码或禁用用户时自增，使旧访问令牌立即失效）
+        /// </summary>
+        [SugarColumn(ColumnDescription = "令牌版本号", DefaultValue = "1")]
+        public int TokenVersion { get; set; } = 1;
     }
 }

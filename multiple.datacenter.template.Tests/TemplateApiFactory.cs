@@ -1,28 +1,36 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using multiple.datacenter.template.Controllers;
 
 namespace multiple.datacenter.template.Tests
 {
-    public sealed class TemplateApiFactory : WebApplicationFactory<Program>, IDisposable
+    public sealed class TemplateApiFactory : WebApplicationFactory<DataCenterController>, IDisposable
     {
         private readonly string _tempDir;
+        private readonly bool _ownsTempDir;
         private readonly string _environmentName;
         private readonly string? _initKey;
         private readonly int _loginPermitLimit;
         private readonly IDictionary<string, string?>? _extraConfig;
 
+        public string TempDir => _tempDir;
+
         public TemplateApiFactory(
             string environmentName = "Development",
             string? initKey = null,
             int loginPermitLimit = 100,
-            IDictionary<string, string?>? extraConfig = null)
+            IDictionary<string, string?>? extraConfig = null,
+            string? sharedTempDir = null)
         {
             _environmentName = environmentName;
             _initKey = initKey;
             _loginPermitLimit = loginPermitLimit;
             _extraConfig = extraConfig;
-            _tempDir = Path.Combine(Path.GetTempPath(), $"multiple.datacenter.template-tests-{Guid.NewGuid():N}");
+            _ownsTempDir = string.IsNullOrWhiteSpace(sharedTempDir);
+            _tempDir = _ownsTempDir
+                ? Path.Combine(Path.GetTempPath(), $"multiple.datacenter.template-tests-{Guid.NewGuid():N}")
+                : sharedTempDir!;
             Directory.CreateDirectory(_tempDir);
         }
 
@@ -69,7 +77,7 @@ namespace multiple.datacenter.template.Tests
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing)
+            if (disposing && _ownsTempDir)
             {
                 try
                 {

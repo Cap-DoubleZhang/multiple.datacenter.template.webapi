@@ -199,5 +199,115 @@ namespace multiple.datacenter.template.Common.Auth
         /// 系统账套数据库初始化/同步表与连接测试权限标识。
         /// </summary>
         public const string SysTenantInit = "sys:tenant:init";
+
+        /// <summary>
+        /// 业务账套默认管理员角色编码（拥有当前账套默认初始化的全部业务菜单权限）。
+        /// </summary>
+        public const string BusinessAdminRoleCode = "business_admin";
+
+        /// <summary>
+        /// 业务菜单模块权限前缀。
+        /// </summary>
+        public const string BusinessMenuPrefix = "business:menu";
+
+        /// <summary>
+        /// 业务菜单查询权限标识。
+        /// </summary>
+        public const string BusinessMenuList = "business:menu:list";
+
+        /// <summary>
+        /// 业务菜单新增权限标识。
+        /// </summary>
+        public const string BusinessMenuCreate = "business:menu:create";
+
+        /// <summary>
+        /// 业务菜单修改权限标识。
+        /// </summary>
+        public const string BusinessMenuUpdate = "business:menu:update";
+
+        /// <summary>
+        /// 业务菜单删除权限标识。
+        /// </summary>
+        public const string BusinessMenuDelete = "business:menu:delete";
+
+        /// <summary>
+        /// 业务角色模块权限前缀。
+        /// </summary>
+        public const string BusinessRolePrefix = "business:role";
+
+        /// <summary>
+        /// 业务角色查询权限标识。
+        /// </summary>
+        public const string BusinessRoleList = "business:role:list";
+
+        /// <summary>
+        /// 业务角色新增权限标识。
+        /// </summary>
+        public const string BusinessRoleCreate = "business:role:create";
+
+        /// <summary>
+        /// 业务角色修改权限标识。
+        /// </summary>
+        public const string BusinessRoleUpdate = "business:role:update";
+
+        /// <summary>
+        /// 业务角色删除权限标识。
+        /// </summary>
+        public const string BusinessRoleDelete = "business:role:delete";
+
+        /// <summary>
+        /// 业务角色分配菜单权限标识。
+        /// </summary>
+        public const string BusinessRoleAssignMenu = "business:role:assign-menu";
+
+        /// <summary>
+        /// 业务权限管理模块权限前缀。
+        /// </summary>
+        public const string BusinessPermissionPrefix = "business:permission";
+
+        /// <summary>
+        /// 业务权限查询权限标识。
+        /// </summary>
+        public const string BusinessPermissionList = "business:permission:list";
+
+        /// <summary>
+        /// 业务用户分配业务角色权限标识。
+        /// </summary>
+        public const string BusinessPermissionAssignRole = "business:permission:assign-role";
+
+        /// <summary>
+        /// 业务用户直授业务菜单权限标识。
+        /// </summary>
+        public const string BusinessPermissionAssignMenu = "business:permission:assign-menu";
+
+        /// <summary>
+        /// 物料管理模块权限前缀。
+        /// </summary>
+        public const string BusinessMaterialPrefix = "business:material";
+
+        /// <summary>
+        /// 物料管理查询权限标识。
+        /// </summary>
+        public const string BusinessMaterialList = "business:material:list";
+
+        /// <summary>
+        /// 物料管理新增权限标识。
+        /// </summary>
+        public const string BusinessMaterialCreate = "business:material:create";
+
+        /// <summary>
+        /// 物料管理修改权限标识。
+        /// </summary>
+        public const string BusinessMaterialUpdate = "business:material:update";
+
+        /// <summary>
+        /// 物料管理删除权限标识。
+        /// </summary>
+        public const string BusinessMaterialDelete = "business:material:delete";
+
+        /// <summary>
+        /// 物料管理启用/禁用权限标识。
+        /// </summary>
+        public const string BusinessMaterialDisable = "business:material:disable";
     }
 }

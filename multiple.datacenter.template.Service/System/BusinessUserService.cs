@@ -1,9 +1,12 @@
 using SqlSugar;
 using System.Linq.Expressions;
 using System.Security.Cryptography;
+using multiple.datacenter.template.Common.Auth;
+using multiple.datacenter.template.Core.UnitOfWork;
 using multiple.datacenter.template.Domain.SystemEntities;
 using multiple.datacenter.template.Dto.System;
 using multiple.datacenter.template.IService.System;
+using multiple.datacenter.template.Repository.Business.System;
 using multiple.datacenter.template.Repository.System;
 
 namespace multiple.datacenter.template.Service.System
@@ -23,13 +26,48 @@ namespace multiple.datacenter.template.Service.System
         private readonly IBusinessUserRepository _businessUserRepository;
 
         /// <summary>
+        /// 业务用户刷新令牌仓储实例（用于禁用、改密或删除用户时即时吊销全部刷新令牌）。
+        /// </summary>
+        private readonly IBusinessRefreshTokenRepository? _businessRefreshTokenRepository;
+
+        /// <summary>
+        /// 业务用户-角色关联仓储实例（删除业务用户时级联清理）。
+        /// </summary>
+        private readonly IBusinessUserRoleRepository? _businessUserRoleRepository;
+
+        /// <summary>
+        /// 业务用户-菜单关联仓储实例（删除业务用户时级联清理）。
+        /// </summary>
+        private readonly IBusinessUserMenuRepository? _businessUserMenuRepository;
+
+        /// <summary>
+        /// 工作单元实例（可选）。
+        /// </summary>
+        private readonly IUnitOfWork? _unitOfWork;
+
+        /// <summary>
+        /// 安全快照缓存服务（可选，用于单进程或宿主内即时失效缓存）。
+        /// </summary>
+        private readonly IUserSecurityService? _userSecurityService;
+
+        /// <summary>
         /// 初始化业务用户服务实例。
         /// </summary>
-        /// <param name="businessUserRepository">业务用户仓储</param>
-        public BusinessUserService(IBusinessUserRepository businessUserRepository)
+        public BusinessUserService(
+            IBusinessUserRepository businessUserRepository,
+            IBusinessRefreshTokenRepository? businessRefreshTokenRepository = null,
+            IBusinessUserRoleRepository? businessUserRoleRepository = null,
+            IBusinessUserMenuRepository? businessUserMenuRepository = null,
+            IUnitOfWork? unitOfWork = null,
+            IUserSecurityService? userSecurityService = null)
             : base(businessUserRepository)
         {
             _businessUserRepository = businessUserRepository;
+            _businessRefreshTokenRepository = businessRefreshTokenRepository;
+            _businessUserRoleRepository = businessUserRoleRepository;
+            _businessUserMenuRepository = businessUserMenuRepository;
+            _unitOfWork = unitOfWork;
+            _userSecurityService = userSecurityService;
         }
 
         /// <summary>
@@ -44,12 +82,19 @@ namespace multiple.datacenter.template.Service.System
             bool isEnabled,
             CancellationToken cancellationToken = default)
         {
-            // 1. 局部更新启用/禁用状态，未命中有效记录时直接返回 null
+            // 1. 局部更新启用/禁用状态（禁用时自动递增 TokenVersion），未命中有效记录时直接返回 null
             var updated = await _businessUserRepository.UpdateEnabledStatusAsync(id, isEnabled, cancellationToken);
             if (!updated)
             {
                 return null;
             }
+
+            if (!isEnabled && _businessRefreshTokenRepository is not null)
+            {
+                await _businessRefreshTokenRepository.RevokeAllByUserIdAsync(id, cancellationToken: cancellationToken);
+            }
+
+            _userSecurityService?.InvalidateUser(id);
 
             // 2. 回查最新记录（含已更新的 UpdateBy 与 UpdateTime）返回
             return await GetByIdAsync(id, cancellationToken);
@@ -80,7 +125,131 @@ namespace multiple.datacenter.template.Service.System
                 throw new ArgumentException("用户 ID 必须为正整数。", nameof(ids));
             }
 
-            return await _businessUserRepository.UpdateEnabledStatusBatchAsync(idList, isEnabled, cancellationToken);
+            var affected = await _businessUserRepository.UpdateEnabledStatusBatchAsync(idList, isEnabled, cancellationToken);
+            if (affected > 0)
+            {
+                if (!isEnabled && _businessRefreshTokenRepository is not null)
+                {
+                    await _businessRefreshTokenRepository.RevokeAllByUserIdsAsync(idList, cancellationToken: cancellationToken);
+                }
+
+                _userSecurityService?.InvalidateUsers(idList);
+            }
+
+            return affected;
+        }
+
+        /// <summary>
+        /// 更新业务用户信息；若禁用账号或修改密码则自动吊销刷新令牌并失效安全缓存。
+        /// </summary>
+        public override async Task<BusinessUserResultDto?> UpdateAsync(
+            long id,
+            BusinessUserSaveDto input,
+            CancellationToken cancellationToken = default)
+        {
+            var updated = await base.UpdateAsync(id, input, cancellationToken);
+            if (updated is not null)
+            {
+                if ((!input.IsEnabled || !string.IsNullOrWhiteSpace(input.UserPassword)) &&
+                    _businessRefreshTokenRepository is not null)
+                {
+                    await _businessRefreshTokenRepository.RevokeAllByUserIdAsync(id, cancellationToken: cancellationToken);
+                }
+
+                _userSecurityService?.InvalidateUser(id);
+            }
+
+            return updated;
+        }
+
+        /// <summary>
+        /// 软删除单个业务用户，并级联清理其角色/菜单绑定、吊销全部刷新令牌及失效安全缓存。
+        /// </summary>
+        public override async Task<bool> DeleteAsync(long id, CancellationToken cancellationToken = default)
+        {
+            async Task<bool> DoDeleteAsync()
+            {
+                var deleted = await base.DeleteAsync(id, cancellationToken);
+                if (deleted)
+                {
+                    if (_businessUserRoleRepository is not null)
+                    {
+                        await _businessUserRoleRepository.SoftDeleteByUserIdsAsync([id]);
+                    }
+
+                    if (_businessUserMenuRepository is not null)
+                    {
+                        await _businessUserMenuRepository.SoftDeleteByUserIdsAsync([id]);
+                    }
+
+                    if (_businessRefreshTokenRepository is not null)
+                    {
+                        await _businessRefreshTokenRepository.RevokeAllByUserIdAsync(id, cancellationToken: cancellationToken);
+                    }
+                }
+
+                return deleted;
+            }
+
+            var result = _unitOfWork is not null
+                ? await _unitOfWork.ExecuteInDataCenterTransactionAsync(DoDeleteAsync, cancellationToken)
+                : await DoDeleteAsync();
+
+            if (result)
+            {
+                _userSecurityService?.InvalidateUser(id);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 批量软删除业务用户，并级联清理角色/菜单绑定、吊销对应全部刷新令牌及失效安全缓存。
+        /// </summary>
+        public override async Task<int> DeleteBatchAsync(
+            IEnumerable<long> ids,
+            CancellationToken cancellationToken = default)
+        {
+            var idList = (ids ?? []).Distinct().ToList();
+            if (idList.Count == 0)
+            {
+                return 0;
+            }
+
+            async Task<int> DoDeleteBatchAsync()
+            {
+                var deletedCount = await base.DeleteBatchAsync(idList, cancellationToken);
+                if (deletedCount > 0)
+                {
+                    if (_businessUserRoleRepository is not null)
+                    {
+                        await _businessUserRoleRepository.SoftDeleteByUserIdsAsync(idList);
+                    }
+
+                    if (_businessUserMenuRepository is not null)
+                    {
+                        await _businessUserMenuRepository.SoftDeleteByUserIdsAsync(idList);
+                    }
+
+                    if (_businessRefreshTokenRepository is not null)
+                    {
+                        await _businessRefreshTokenRepository.RevokeAllByUserIdsAsync(idList, cancellationToken: cancellationToken);
+                    }
+                }
+
+                return deletedCount;
+            }
+
+            var count = _unitOfWork is not null
+                ? await _unitOfWork.ExecuteInDataCenterTransactionAsync(DoDeleteBatchAsync, cancellationToken)
+                : await DoDeleteBatchAsync();
+
+            if (count > 0)
+            {
+                _userSecurityService?.InvalidateUsers(idList);
+            }
+
+            return count;
         }
 
         /// <summary>
@@ -229,10 +398,17 @@ namespace multiple.datacenter.template.Service.System
             existing.IsEnabled = input.IsEnabled;
             existing.Descripts = NormalizeOptional(input.Descripts);
 
-            // 仅当调用方显式提供非空新密码时重新计算哈希，避免误覆盖原有密码
+            // 仅当调用方显式提供非空新密码时重新计算哈希，并递增令牌版本号使旧令牌立即失效
+            var shouldBumpTokenVersion = !input.IsEnabled && existing.IsEnabled;
             if (!string.IsNullOrWhiteSpace(input.UserPassword))
             {
                 existing.UserPassword = HashPassword(input.UserPassword);
+                shouldBumpTokenVersion = true;
+            }
+
+            if (shouldBumpTokenVersion)
+            {
+                existing.TokenVersion = existing.TokenVersion <= 0 ? 2 : existing.TokenVersion + 1;
             }
 
             return Task.CompletedTask;

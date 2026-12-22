@@ -61,9 +61,11 @@ namespace multiple.datacenter.template.Service.System
         private sealed class CachedTenantEntry
         {
             public required string TenantCode { get; init; }
+            public required string TenantName { get; init; }
             public string? DatabaseName { get; init; }
             public required bool IsEnabled { get; init; }
             public DateTime? ExpireTime { get; init; }
+            public required bool IsInitialized { get; init; }
             public required bool IsStatic { get; init; }
             public required ConnectionConfig ConnectionConfig { get; init; }
         }
@@ -100,17 +102,7 @@ namespace multiple.datacenter.template.Service.System
             }
 
             // 每次解析实时判断过期时间，确保账套到期后无需等待缓存过期即可生效
-            var isExpired = entry.ExpireTime.HasValue && entry.ExpireTime.Value <= DateTime.Now;
-            return new TenantConnectionResolution
-            {
-                TenantId = entry.TenantCode,
-                IsFound = true,
-                IsEnabled = entry.IsEnabled,
-                IsExpired = isExpired,
-                IsStatic = entry.IsStatic,
-                DatabaseName = entry.DatabaseName,
-                ConnectionConfig = entry.ConnectionConfig
-            };
+            return BuildResolution(entry, DateTime.Now);
         }
 
         /// <inheritdoc />
@@ -123,6 +115,49 @@ namespace multiple.datacenter.template.Service.System
         public int GetConfiguredTenantCount()
         {
             return GetOrLoadRegistry().Count;
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<TenantConnectionResolution> GetAvailableTenants(bool forceRefresh = false)
+        {
+            if (forceRefresh)
+            {
+                InvalidateCache();
+            }
+
+            var registry = GetOrLoadRegistry();
+            var now = DateTime.Now;
+
+            var results = new List<TenantConnectionResolution>(registry.Count);
+            foreach (var entry in registry.Values)
+            {
+                var resolution = BuildResolution(entry, now);
+                if (resolution.IsAvailable)
+                {
+                    results.Add(resolution);
+                }
+            }
+
+            results.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.TenantId, b.TenantId));
+            return results;
+        }
+
+        private static TenantConnectionResolution BuildResolution(CachedTenantEntry entry, DateTime now)
+        {
+            var isExpired = entry.ExpireTime.HasValue && entry.ExpireTime.Value <= now;
+            return new TenantConnectionResolution
+            {
+                TenantId = entry.TenantCode,
+                TenantName = entry.TenantName,
+                IsFound = true,
+                IsEnabled = entry.IsEnabled,
+                IsExpired = isExpired,
+                ExpireTime = entry.ExpireTime,
+                IsInitialized = entry.IsInitialized,
+                IsStatic = entry.IsStatic,
+                DatabaseName = entry.DatabaseName,
+                ConnectionConfig = entry.ConnectionConfig
+            };
         }
 
         /// <inheritdoc />
@@ -209,11 +244,16 @@ namespace multiple.datacenter.template.Service.System
                     }
 
                     var normalizedCode = staticTenant.TenantId.Trim();
+                    var tenantName = string.IsNullOrWhiteSpace(staticTenant.TenantName)
+                        ? normalizedCode
+                        : staticTenant.TenantName.Trim();
                     registry[normalizedCode] = new CachedTenantEntry
                     {
                         TenantCode = normalizedCode,
+                        TenantName = tenantName,
                         IsEnabled = true,
                         ExpireTime = null,
+                        IsInitialized = true,
                         IsStatic = true,
                         ConnectionConfig = new ConnectionConfig
                         {
@@ -274,12 +314,18 @@ namespace multiple.datacenter.template.Service.System
                             tenant.TenantCode,
                             target);
 
-                        registry[connectionConfig.ConfigId.ToString()!] = new CachedTenantEntry
+                        var normalizedCode = connectionConfig.ConfigId.ToString()!;
+                        var tenantName = string.IsNullOrWhiteSpace(tenant.TenantName)
+                            ? normalizedCode
+                            : tenant.TenantName.Trim();
+                        registry[normalizedCode] = new CachedTenantEntry
                         {
-                            TenantCode = connectionConfig.ConfigId.ToString()!,
+                            TenantCode = normalizedCode,
+                            TenantName = tenantName,
                             DatabaseName = tenant.DatabaseName.Trim(),
                             IsEnabled = tenant.IsEnabled,
                             ExpireTime = tenant.ExpireTime,
+                            IsInitialized = tenant.IsInitialized,
                             IsStatic = false,
                             ConnectionConfig = connectionConfig
                         };

@@ -24,6 +24,11 @@ namespace multiple.datacenter.template.Core
         public string TenantId { get; init; } = string.Empty;
 
         /// <summary>
+        /// 账套展示名称（动态账套取 <c>Sys_Tenant.TenantName</c>，静态配置未指定时回退为 <see cref="TenantId"/>）。
+        /// </summary>
+        public string TenantName { get; init; } = string.Empty;
+
+        /// <summary>
         /// 是否存在该账套（来自数据中心 <c>Sys_Tenant</c> 表或静态配置文件）。
         /// </summary>
         public bool IsFound { get; init; }
@@ -37,6 +42,16 @@ namespace multiple.datacenter.template.Core
         /// 该账套是否已超过到期时间。
         /// </summary>
         public bool IsExpired { get; init; }
+
+        /// <summary>
+        /// 账套到期时间（为空表示永不过期）。
+        /// </summary>
+        public DateTime? ExpireTime { get; init; }
+
+        /// <summary>
+        /// 是否已完成物理建库与业务表初始化（静态配置账套默认为 <see langword="true"/>）。
+        /// </summary>
+        public bool IsInitialized { get; init; }
 
         /// <summary>
         /// 是否来源于 <c>appsettings.json</c> 静态配置节点。
@@ -85,6 +100,15 @@ namespace multiple.datacenter.template.Core
         int GetConfiguredTenantCount();
 
         /// <summary>
+        /// 获取当前所有可供登录与业务路由选择的有效账套列表（已启用、未过期且具备有效连接配置）。
+        /// </summary>
+        /// <param name="forceRefresh">
+        /// 是否强制回源重新加载数据中心账套表并刷新进程内缓存（适用于跨进程管理端变更账套后登录页实时获取最新账套列表）。
+        /// </param>
+        /// <returns>按账套编码升序排列的可用账套解析结果集合。</returns>
+        IReadOnlyList<TenantConnectionResolution> GetAvailableTenants(bool forceRefresh = false);
+
+        /// <summary>
         /// 立即清除进程内账套连接缓存，使新增、修改、启停或删除操作实时生效。
         /// </summary>
         void InvalidateCache();
@@ -126,12 +150,18 @@ namespace multiple.datacenter.template.Core
             }
 
             var normalizedCode = tenant.TenantId.Trim();
+            var tenantName = string.IsNullOrWhiteSpace(tenant.TenantName)
+                ? normalizedCode
+                : tenant.TenantName.Trim();
             return new TenantConnectionResolution
             {
                 TenantId = normalizedCode,
+                TenantName = tenantName,
                 IsFound = true,
                 IsEnabled = true,
                 IsExpired = false,
+                ExpireTime = null,
+                IsInitialized = true,
                 IsStatic = true,
                 ConnectionConfig = new ConnectionConfig
                 {
@@ -153,6 +183,53 @@ namespace multiple.datacenter.template.Core
         public int GetConfiguredTenantCount()
         {
             return _optionsMonitor.CurrentValue.Tenants?.Count ?? 0;
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<TenantConnectionResolution> GetAvailableTenants(bool forceRefresh = false)
+        {
+            var options = _optionsMonitor.CurrentValue;
+            if (options.Tenants is not { Count: > 0 })
+            {
+                return [];
+            }
+
+            var list = new List<TenantConnectionResolution>(options.Tenants.Count);
+            foreach (var tenant in options.Tenants)
+            {
+                if (string.IsNullOrWhiteSpace(tenant.TenantId) ||
+                    string.IsNullOrWhiteSpace(tenant.ConnectionString))
+                {
+                    continue;
+                }
+
+                var normalizedCode = tenant.TenantId.Trim();
+                var tenantName = string.IsNullOrWhiteSpace(tenant.TenantName)
+                    ? normalizedCode
+                    : tenant.TenantName.Trim();
+
+                list.Add(new TenantConnectionResolution
+                {
+                    TenantId = normalizedCode,
+                    TenantName = tenantName,
+                    IsFound = true,
+                    IsEnabled = true,
+                    IsExpired = false,
+                    ExpireTime = null,
+                    IsInitialized = true,
+                    IsStatic = true,
+                    ConnectionConfig = new ConnectionConfig
+                    {
+                        ConfigId = normalizedCode,
+                        ConnectionString = tenant.ConnectionString.Trim(),
+                        DbType = tenant.DbType ?? options.DbType,
+                        IsAutoCloseConnection = options.IsAutoCloseConnection
+                    }
+                });
+            }
+
+            list.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.TenantId, b.TenantId));
+            return list;
         }
 
         /// <inheritdoc />

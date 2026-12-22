@@ -72,6 +72,21 @@ namespace multiple.datacenter.template.Dto.System
         /// 用户描述/备注
         /// </summary>
         public string? Descripts { get; set; }
+
+        /// <summary>
+        /// 累计登录次数
+        /// </summary>
+        public int LoginTimes { get; set; }
+
+        /// <summary>
+        /// 最近一次登录时间
+        /// </summary>
+        public DateTime? LastLoginTime { get; set; }
+
+        /// <summary>
+        /// 最近一次登录客户端 IP
+        /// </summary>
+        public string? LastLoginIP { get; set; }
     }
 
     /// <summary>

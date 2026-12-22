@@ -66,11 +66,12 @@ namespace multiple.datacenter.template.Repository.System
             var now = DateTime.Now;
             var operatorId = CurrentUser?.UserId;
 
-            // 仅局部更新启用状态及审计字段，避免覆盖密码等敏感列
+            // 仅局部更新启用状态、审计字段；禁用时递增 TokenVersion 立即令旧令牌失效
             var rows = await Db.Updateable<BusinessUser>()
                 .SetColumns(u => new BusinessUser
                 {
                     IsEnabled = isEnabled,
+                    TokenVersion = isEnabled ? u.TokenVersion : (u.TokenVersion <= 0 ? 2 : u.TokenVersion + 1),
                     UpdateBy = operatorId,
                     UpdateTime = now
                 })
@@ -105,11 +106,75 @@ namespace multiple.datacenter.template.Repository.System
                 .SetColumns(u => new BusinessUser
                 {
                     IsEnabled = isEnabled,
+                    TokenVersion = isEnabled ? u.TokenVersion : (u.TokenVersion <= 0 ? 2 : u.TokenVersion + 1),
                     UpdateBy = operatorId,
                     UpdateTime = now
                 })
                 .Where(u => idList.Contains(u.Id) && !u.IsDeleted)
                 .ExecuteCommandAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// 按主键集合批量查询未软删除的业务用户列表（按创建时间倒序排列）。
+        /// </summary>
+        /// <param name="ids">业务用户主键 ID 集合。</param>
+        /// <param name="cancellationToken">异步操作取消令牌。</param>
+        /// <returns>匹配的业务用户实体列表；输入为空时返回空列表。</returns>
+        public Task<List<BusinessUser>> GetByIdsAsync(
+            IEnumerable<long> ids,
+            CancellationToken cancellationToken = default)
+        {
+            var idList = ids.Distinct().ToList();
+            if (idList.Count == 0)
+            {
+                return Task.FromResult(new List<BusinessUser>());
+            }
+
+            return Db.Queryable<BusinessUser>()
+                .Where(u => !u.IsDeleted && idList.Contains(u.Id))
+                .OrderByDescending(u => u.CreateTime)
+                .ToListAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> IncrementTokenVersionAsync(long id, CancellationToken cancellationToken = default)
+        {
+            var now = DateTime.Now;
+            var operatorId = CurrentUser?.UserId;
+
+            var rows = await Db.Updateable<BusinessUser>()
+                .SetColumns(u => new BusinessUser
+                {
+                    TokenVersion = u.TokenVersion <= 0 ? 2 : u.TokenVersion + 1,
+                    UpdateBy = operatorId,
+                    UpdateTime = now
+                })
+                .Where(u => u.Id == id && !u.IsDeleted)
+                .ExecuteCommandAsync(cancellationToken);
+
+            return rows > 0;
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> UpdateLoginInfoAsync(
+            long id,
+            string? clientIp,
+            CancellationToken cancellationToken = default)
+        {
+            var now = DateTime.Now;
+
+            var rows = await Db.Updateable<BusinessUser>()
+                .SetColumns(u => new BusinessUser
+                {
+                    LoginTimes = u.LoginTimes + 1,
+                    LastLoginTime = now,
+                    LastLoginIP = clientIp,
+                    UpdateTime = now
+                })
+                .Where(u => u.Id == id && !u.IsDeleted)
+                .ExecuteCommandAsync(cancellationToken);
+
+            return rows > 0;
         }
     }
 }

@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\multiple.business.template\multiple.business.template.csproj" />
     <ProjectReference Include="..\multiple.datacenter.template\multiple.datacenter.template.csproj" />
   </ItemGroup>
 

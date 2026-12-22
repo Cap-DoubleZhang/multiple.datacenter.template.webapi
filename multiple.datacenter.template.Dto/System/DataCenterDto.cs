@@ -62,6 +62,21 @@ namespace multiple.datacenter.template.Dto.System
         public int DefaultMenusCreatedCount { get; set; }
 
         /// <summary>
+        /// 本次新创建的默认业务菜单数量
+        /// </summary>
+        public int DefaultBusinessMenusCreatedCount { get; set; }
+
+        /// <summary>
+        /// 是否新创建了默认业务管理员角色（business_admin）
+        /// </summary>
+        public bool DefaultBusinessRoleCreated { get; set; }
+
+        /// <summary>
+        /// 默认业务管理员角色编码
+        /// </summary>
+        public string? DefaultBusinessRoleCode { get; set; }
+
+        /// <summary>
         /// 初始化完成时间
         /// </summary>
         public DateTime InitializedAt { get; set; }

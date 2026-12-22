@@ -1,11 +1,6 @@
 using multiple.datacenter.template.Common.Auth;
 using multiple.datacenter.template.Domain.BusinessEntities.BasicInformation;
-using multiple.datacenter.template.Domain.SystemEntities;
-using multiple.datacenter.template.Repository.System;
 using SqlSugar;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace multiple.datacenter.template.Repository.Business.BasicInformation
 {
@@ -20,7 +15,7 @@ namespace multiple.datacenter.template.Repository.Business.BasicInformation
             var now = DateTime.Now;
             var operatorId = CurrentUser?.UserId;
 
-            // 仅局部更新启用状态及审计字段，避免覆盖密码等敏感列
+            // 仅局部更新启用状态及审计字段
             var rows = await Db.Updateable<Material>()
                 .SetColumns(u => new Material
                 {
@@ -45,8 +40,8 @@ namespace multiple.datacenter.template.Repository.Business.BasicInformation
             var now = DateTime.Now;
             var operatorId = CurrentUser?.UserId;
 
-            return await Db.Updateable<BusinessUser>()
-                .SetColumns(u => new BusinessUser
+            return await Db.Updateable<Material>()
+                .SetColumns(u => new Material
                 {
                     IsEnabled = isEnabled,
                     UpdateBy = operatorId,

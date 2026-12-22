@@ -50,5 +50,27 @@ namespace multiple.datacenter.template.Repository.System
             IEnumerable<long> ids,
             bool isEnabled,
             CancellationToken cancellationToken = default);
+        /// <summary>
+        /// 按主键集合批量查询未软删除的业务用户列表。
+        /// </summary>
+        /// <param name="ids">业务用户主键 ID 集合。</param>
+        /// <param name="cancellationToken">异步操作取消令牌。</param>
+        /// <returns>匹配的业务用户实体列表。</returns>
+        Task<List<BusinessUser>> GetByIdsAsync(
+            IEnumerable<long> ids,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 递增指定业务用户的令牌版本号（用于退出登录、改密或禁用后立即令旧令牌失效）。
+        /// </summary>
+        Task<bool> IncrementTokenVersionAsync(long id, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 记录业务用户成功登录时间、客户端 IP 并累加登录次数。
+        /// </summary>
+        Task<bool> UpdateLoginInfoAsync(
+            long id,
+            string? clientIp,
+            CancellationToken cancellationToken = default);
     }
 }

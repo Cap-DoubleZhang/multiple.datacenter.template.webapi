@@ -9,9 +9,12 @@ using multiple.datacenter.template.Common.Audit;
 using multiple.datacenter.template.Common.Auth;
 using multiple.datacenter.template.Core;
 using multiple.datacenter.template.Domain;
+using multiple.datacenter.template.Dto.Business.System;
 using multiple.datacenter.template.Dto.System;
+using multiple.datacenter.template.IService.Business.System;
 using multiple.datacenter.template.IService.System;
 using multiple.datacenter.template.Options;
+using multiple.datacenter.template.Repository.Business.System;
 using multiple.datacenter.template.Repository.System;
 
 namespace multiple.datacenter.template.Controllers
@@ -102,6 +105,31 @@ namespace multiple.datacenter.template.Controllers
         private readonly ISysMenuService _sysMenuService;
 
         /// <summary>
+        /// 业务菜单仓储，用于按编码幂等检查默认业务菜单是否存在。
+        /// </summary>
+        private readonly IBusinessMenuRepository _businessMenuRepository;
+
+        /// <summary>
+        /// 业务角色仓储，用于按编码幂等检查默认业务管理员角色是否存在。
+        /// </summary>
+        private readonly IBusinessRoleRepository _businessRoleRepository;
+
+        /// <summary>
+        /// 业务角色-菜单关联仓储，用于在幂等初始化时合并补齐默认业务管理员菜单权限。
+        /// </summary>
+        private readonly IBusinessRoleMenuRepository _businessRoleMenuRepository;
+
+        /// <summary>
+        /// 业务菜单服务，用于创建默认业务目录、页面菜单与按钮权限项。
+        /// </summary>
+        private readonly IBusinessMenuService _businessMenuService;
+
+        /// <summary>
+        /// 业务角色服务，用于创建默认业务管理员角色。
+        /// </summary>
+        private readonly IBusinessRoleService _businessRoleService;
+
+        /// <summary>
         /// 运行时账套连接提供器，用于在建表完成后刷新动态账套缓存并统计当前生效账套数。
         /// </summary>
         private readonly ITenantConnectionProvider _tenantConnectionProvider;
@@ -123,6 +151,11 @@ namespace multiple.datacenter.template.Controllers
         /// <param name="sysUserService">系统用户业务服务</param>
         /// <param name="sysRoleService">系统角色业务服务</param>
         /// <param name="sysMenuService">系统菜单业务服务</param>
+        /// <param name="businessMenuRepository">业务菜单仓储</param>
+        /// <param name="businessRoleRepository">业务角色仓储</param>
+        /// <param name="businessRoleMenuRepository">业务角色-菜单关联仓储</param>
+        /// <param name="businessMenuService">业务菜单服务</param>
+        /// <param name="businessRoleService">业务角色服务</param>
         /// <param name="tenantConnectionProvider">运行时账套连接提供器</param>
         public DataCenterController(
             IServiceProvider serviceProvider,
@@ -139,6 +172,11 @@ namespace multiple.datacenter.template.Controllers
             ISysUserService sysUserService,
             ISysRoleService sysRoleService,
             ISysMenuService sysMenuService,
+            IBusinessMenuRepository businessMenuRepository,
+            IBusinessRoleRepository businessRoleRepository,
+            IBusinessRoleMenuRepository businessRoleMenuRepository,
+            IBusinessMenuService businessMenuService,
+            IBusinessRoleService businessRoleService,
             ITenantConnectionProvider tenantConnectionProvider)
         {
             _serviceProvider = serviceProvider;
@@ -155,6 +193,11 @@ namespace multiple.datacenter.template.Controllers
             _sysUserService = sysUserService;
             _sysRoleService = sysRoleService;
             _sysMenuService = sysMenuService;
+            _businessMenuRepository = businessMenuRepository;
+            _businessRoleRepository = businessRoleRepository;
+            _businessRoleMenuRepository = businessRoleMenuRepository;
+            _businessMenuService = businessMenuService;
+            _businessRoleService = businessRoleService;
             _tenantConnectionProvider = tenantConnectionProvider;
         }
 
@@ -200,12 +243,21 @@ namespace multiple.datacenter.template.Controllers
             var defaultRoleCreated = false;
             string? defaultRoleCode = null;
             var defaultMenusCreatedCount = 0;
+            var defaultBusinessMenusCreatedCount = 0;
+            var defaultBusinessRoleCreated = false;
+            string? defaultBusinessRoleCode = null;
 
             if (input.SeedDefaultAdmin)
             {
-                // 2.1 幂等初始化基础系统菜单与按钮权限（系统管理 -> 用户管理 / 角色管理 / 菜单管理 / 审计日志 / 数据中心）
+                // 2.1 幂等初始化基础系统菜单与按钮权限（系统管理 -> 用户管理 / 角色管理 / 菜单管理 / 审计日志；数据中心 -> 业务用户 / 账套管理）
                 var (defaultMenuIds, createdMenuCount) = await EnsureDefaultMenusAsync();
                 defaultMenusCreatedCount = createdMenuCount;
+
+                // 2.1.1 幂等初始化业务侧默认菜单（系统管理 -> 菜单/角色/权限管理；基础信息 -> 物料管理）与 business_admin 角色
+                var businessSeed = await EnsureDefaultBusinessRbacAsync();
+                defaultBusinessMenusCreatedCount = businessSeed.CreatedMenuCount;
+                defaultBusinessRoleCreated = businessSeed.DefaultRoleCreated;
+                defaultBusinessRoleCode = businessSeed.DefaultRoleCode;
 
                 // 2.2 幂等初始化默认超级管理员角色并确保其绑定全部基础菜单
                 defaultRoleCode = PermissionCodes.SuperAdminRoleCode;
@@ -283,6 +335,9 @@ namespace multiple.datacenter.template.Controllers
                 DefaultRoleCreated = defaultRoleCreated,
                 DefaultRoleCode = defaultRoleCode,
                 DefaultMenusCreatedCount = defaultMenusCreatedCount,
+                DefaultBusinessMenusCreatedCount = defaultBusinessMenusCreatedCount,
+                DefaultBusinessRoleCreated = defaultBusinessRoleCreated,
+                DefaultBusinessRoleCode = defaultBusinessRoleCode,
                 InitializedAt = DateTime.Now
             });
         }
@@ -492,17 +547,34 @@ namespace multiple.datacenter.template.Controllers
             menuIds.Add(auditLogMenu.Id);
             if (auditLogMenu.Created) createdCount++;
 
+            // 2.1 确保一级目录：数据中心
+            var dataCenterMenu = await EnsureMenuAsync(new SysMenuSaveDto
+            {
+                ParentId = 0,
+                MenuCode = "datacenter",
+                MenuName = "数据中心",
+                MenuType = 1,
+                RoutePath = "/datacenter",
+                Icon = "DataBoard",
+                SortOrder = 2,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "数据中心与多账套业务管理目录"
+            });
+            menuIds.Add(dataCenterMenu.Id);
+            if (dataCenterMenu.Created) createdCount++;
+
             var businessUserMenu = await EnsureMenuAsync(new SysMenuSaveDto
             {
-                ParentId = systemMenu.Id,
+                ParentId = dataCenterMenu.Id,
                 MenuCode = "system:business-user",
                 MenuName = "业务用户",
                 MenuType = 2,
-                RoutePath = "/system/business-user",
-                Component = "system/business-user/index",
+                RoutePath = "/datacenter/business-user",
+                Component = "datacenter/user/index",
                 PermCode = PermissionCodes.SysBusinessUserList,
                 Icon = "Avatar",
-                SortOrder = 5,
+                SortOrder = 1,
                 IsVisible = true,
                 IsEnabled = true,
                 Descripts = "业务用户信息管理"
@@ -512,15 +584,15 @@ namespace multiple.datacenter.template.Controllers
 
             var tenantMenu = await EnsureMenuAsync(new SysMenuSaveDto
             {
-                ParentId = systemMenu.Id,
+                ParentId = dataCenterMenu.Id,
                 MenuCode = "system:tenant",
                 MenuName = "账套管理",
                 MenuType = 2,
-                RoutePath = "/system/tenant",
-                Component = "system/tenant/index",
+                RoutePath = "/datacenter/tenant",
+                Component = "datacenter/tenant/index",
                 PermCode = PermissionCodes.SysTenantList,
                 Icon = "OfficeBuilding",
-                SortOrder = 6,
+                SortOrder = 2,
                 IsVisible = true,
                 IsEnabled = true,
                 Descripts = "多账套管理与初始化"
@@ -626,6 +698,216 @@ namespace multiple.datacenter.template.Controllers
             }
 
             var created = await _sysMenuService.CreateAsync(dto, HttpContext.RequestAborted);
+            return (created.Id, true);
+        }
+
+        /// <summary>
+        /// 幂等初始化数据中心库中的默认业务菜单（<c>Business_Menu</c>）与默认业务管理员角色（<c>Business_Role</c>：<c>business_admin</c>），
+        /// 并以并集方式确保默认业务管理员绑定全部内置业务菜单。
+        /// </summary>
+        private async Task<(int CreatedMenuCount, bool DefaultRoleCreated, string DefaultRoleCode)> EnsureDefaultBusinessRbacAsync()
+        {
+            var menuIds = new List<long>();
+            var createdCount = 0;
+
+            // 1. 一级目录：系统管理
+            var systemMenu = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = 0,
+                MenuCode = "business:system",
+                MenuName = "系统管理",
+                MenuType = 1,
+                RoutePath = "/system",
+                Icon = "Setting",
+                SortOrder = 1,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "业务系统权限与菜单管理目录"
+            });
+            menuIds.Add(systemMenu.Id);
+            if (systemMenu.Created) createdCount++;
+
+            // 1.1 菜单管理
+            var menuMgmt = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = systemMenu.Id,
+                MenuCode = "business:system:menu",
+                MenuName = "菜单管理",
+                MenuType = 2,
+                RoutePath = "/system/menu",
+                Component = "system/menu/index",
+                PermCode = PermissionCodes.BusinessMenuList,
+                Icon = "Menu",
+                SortOrder = 1,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "业务菜单配置管理"
+            });
+            menuIds.Add(menuMgmt.Id);
+            if (menuMgmt.Created) createdCount++;
+
+            // 1.2 角色管理
+            var roleMgmt = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = systemMenu.Id,
+                MenuCode = "business:system:role",
+                MenuName = "角色管理",
+                MenuType = 2,
+                RoutePath = "/system/role",
+                Component = "system/role/index",
+                PermCode = PermissionCodes.BusinessRoleList,
+                Icon = "UserFilled",
+                SortOrder = 2,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "业务角色与菜单授权管理"
+            });
+            menuIds.Add(roleMgmt.Id);
+            if (roleMgmt.Created) createdCount++;
+
+            // 1.3 权限管理
+            var permissionMgmt = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = systemMenu.Id,
+                MenuCode = "business:system:permission",
+                MenuName = "权限管理",
+                MenuType = 2,
+                RoutePath = "/system/permission",
+                Component = "system/permission/index",
+                PermCode = PermissionCodes.BusinessPermissionList,
+                Icon = "Key",
+                SortOrder = 3,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "业务用户角色与菜单权限绑定管理"
+            });
+            menuIds.Add(permissionMgmt.Id);
+            if (permissionMgmt.Created) createdCount++;
+
+            // 2. 一级目录：基础信息
+            var basicInfoMenu = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = 0,
+                MenuCode = "business:basic-info",
+                MenuName = "基础信息",
+                MenuType = 1,
+                RoutePath = "/basic-info",
+                Icon = "Folder",
+                SortOrder = 2,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "业务基础信息目录"
+            });
+            menuIds.Add(basicInfoMenu.Id);
+            if (basicInfoMenu.Created) createdCount++;
+
+            // 2.1 物料管理
+            var materialMenu = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = basicInfoMenu.Id,
+                MenuCode = "business:basic-info:material",
+                MenuName = "物料管理",
+                MenuType = 2,
+                RoutePath = "/basic-info/material",
+                Component = "basic-info/material/index",
+                PermCode = PermissionCodes.BusinessMaterialList,
+                Icon = "Box",
+                SortOrder = 1,
+                IsVisible = true,
+                IsEnabled = true,
+                Descripts = "物料基础信息管理"
+            });
+            menuIds.Add(materialMenu.Id);
+            if (materialMenu.Created) createdCount++;
+
+            // 3. 三级按钮权限
+            var buttons = new[]
+            {
+                BuildBusinessButton(menuMgmt.Id, "business:system:menu:create", "新增菜单", PermissionCodes.BusinessMenuCreate, 1),
+                BuildBusinessButton(menuMgmt.Id, "business:system:menu:update", "编辑菜单", PermissionCodes.BusinessMenuUpdate, 2),
+                BuildBusinessButton(menuMgmt.Id, "business:system:menu:delete", "删除菜单", PermissionCodes.BusinessMenuDelete, 3),
+
+                BuildBusinessButton(roleMgmt.Id, "business:system:role:create", "新增角色", PermissionCodes.BusinessRoleCreate, 1),
+                BuildBusinessButton(roleMgmt.Id, "business:system:role:update", "编辑角色", PermissionCodes.BusinessRoleUpdate, 2),
+                BuildBusinessButton(roleMgmt.Id, "business:system:role:delete", "删除角色", PermissionCodes.BusinessRoleDelete, 3),
+                BuildBusinessButton(roleMgmt.Id, "business:system:role:assign-menu", "分配菜单", PermissionCodes.BusinessRoleAssignMenu, 4),
+
+                BuildBusinessButton(permissionMgmt.Id, "business:system:permission:assign-role", "分配用户角色", PermissionCodes.BusinessPermissionAssignRole, 1),
+                BuildBusinessButton(permissionMgmt.Id, "business:system:permission:assign-menu", "分配用户菜单", PermissionCodes.BusinessPermissionAssignMenu, 2),
+
+                BuildBusinessButton(materialMenu.Id, "business:basic-info:material:create", "新增物料", PermissionCodes.BusinessMaterialCreate, 1),
+                BuildBusinessButton(materialMenu.Id, "business:basic-info:material:update", "编辑物料", PermissionCodes.BusinessMaterialUpdate, 2),
+                BuildBusinessButton(materialMenu.Id, "business:basic-info:material:delete", "删除物料", PermissionCodes.BusinessMaterialDelete, 3),
+                BuildBusinessButton(materialMenu.Id, "business:basic-info:material:disable", "启停物料", PermissionCodes.BusinessMaterialDisable, 4)
+            };
+
+            foreach (var button in buttons)
+            {
+                var result = await EnsureBusinessMenuAsync(button);
+                menuIds.Add(result.Id);
+                if (result.Created) createdCount++;
+            }
+
+            // 4. 幂等初始化默认业务管理员角色（business_admin）并合并绑定全部默认业务菜单
+            var defaultRoleCode = PermissionCodes.BusinessAdminRoleCode;
+            var defaultRoleCreated = false;
+            var existingRole = await _businessRoleRepository.GetByRoleCodeAsync(defaultRoleCode);
+            if (existingRole is null)
+            {
+                await _businessRoleService.CreateAsync(new BusinessRoleSaveDto
+                {
+                    RoleCode = defaultRoleCode,
+                    RoleName = "业务管理员",
+                    DataScope = 1,
+                    SortOrder = 1,
+                    IsEnabled = true,
+                    Descripts = "数据中心初始化自动创建的默认业务管理员角色",
+                    MenuIds = menuIds
+                }, HttpContext.RequestAborted);
+                defaultRoleCreated = true;
+            }
+            else
+            {
+                var existingMenuIds = await _businessRoleMenuRepository.GetMenuIdsByRoleIdAsync(existingRole.Id);
+                var mergedMenuIds = existingMenuIds.Union(menuIds).ToList();
+                if (mergedMenuIds.Count != existingMenuIds.Count)
+                {
+                    await _businessRoleMenuRepository.ReplaceRoleMenusAsync(existingRole.Id, mergedMenuIds);
+                }
+            }
+
+            return (createdCount, defaultRoleCreated, defaultRoleCode);
+        }
+
+        private static BusinessMenuSaveDto BuildBusinessButton(
+            long parentId,
+            string menuCode,
+            string menuName,
+            string permCode,
+            int sortOrder)
+        {
+            return new BusinessMenuSaveDto
+            {
+                ParentId = parentId,
+                MenuCode = menuCode,
+                MenuName = menuName,
+                MenuType = 3,
+                PermCode = permCode,
+                SortOrder = sortOrder,
+                IsVisible = false,
+                IsEnabled = true
+            };
+        }
+
+        private async Task<(long Id, bool Created)> EnsureBusinessMenuAsync(BusinessMenuSaveDto dto)
+        {
+            var existing = await _businessMenuRepository.GetByMenuCodeAsync(dto.MenuCode);
+            if (existing is not null)
+            {
+                return (existing.Id, false);
+            }
+
+            var created = await _businessMenuService.CreateAsync(dto, HttpContext.RequestAborted);
             return (created.Id, true);
         }
     }

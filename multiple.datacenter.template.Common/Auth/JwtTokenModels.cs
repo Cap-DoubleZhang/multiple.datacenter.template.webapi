@@ -31,6 +31,21 @@ namespace multiple.datacenter.template.Common.Auth
         /// 用户令牌版本号 Claim 键名，用于在退出登录、禁用或修改密码后立即令旧令牌失效。
         /// </summary>
         public const string TokenVersion = "token_ver";
+
+        /// <summary>
+        /// 用户类型 Claim 键名（区分系统管理员与业务用户令牌）。
+        /// </summary>
+        public const string UserType = "user_type";
+
+        /// <summary>
+        /// 系统管理员用户类型标识。
+        /// </summary>
+        public const string SystemUserType = "sys";
+
+        /// <summary>
+        /// 业务用户类型标识。
+        /// </summary>
+        public const string BusinessUserType = "business";
     }
 
     /// <summary>

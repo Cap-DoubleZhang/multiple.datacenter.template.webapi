@@ -7,6 +7,8 @@ using System.Text.Json;
 using multiple.datacenter.template.Common.Tenancy;
 using multiple.datacenter.template.Core;
 using multiple.datacenter.template.Domain.SystemEntities;
+using multiple.datacenter.template.Dto.Business.System;
+using multiple.datacenter.template.IService.Business.System;
 using Xunit;
 
 namespace multiple.datacenter.template.Tests
@@ -825,6 +827,11 @@ namespace multiple.datacenter.template.Tests
             Assert.NotEmpty(businessTypes);
             Assert.All(businessTypes, t => Assert.True(SqlSugarSetup.IsBusinessEntity(t)));
             Assert.Contains(businessTypes, t => t.Name == "Material");
+            Assert.DoesNotContain(businessTypes, t => t == typeof(BusinessMenu));
+            Assert.DoesNotContain(businessTypes, t => t == typeof(BusinessRole));
+            Assert.DoesNotContain(businessTypes, t => t == typeof(BusinessRoleMenu));
+            Assert.DoesNotContain(businessTypes, t => t == typeof(BusinessUserRole));
+            Assert.DoesNotContain(businessTypes, t => t == typeof(BusinessUserMenu));
             Assert.DoesNotContain(businessTypes, t => t == typeof(SysTenant) || t == typeof(SysUser));
 
             var tempDir = Path.Combine(Path.GetTempPath(), $"tenant-biz-init-{Guid.NewGuid():N}");
@@ -841,9 +848,13 @@ namespace multiple.datacenter.template.Tests
 
                 var initializedTables = SqlSugarSetup.InitializeTenantDatabase(tenantConfig, businessTypes);
                 Assert.Contains("Material", initializedTables);
+                Assert.DoesNotContain("Business_Menu", initializedTables);
+                Assert.DoesNotContain("Business_Role", initializedTables);
 
                 using var db = new SqlSugarClient(tenantConfig);
                 Assert.True(db.DbMaintenance.IsAnyTable("Material", isCache: false));
+                Assert.False(db.DbMaintenance.IsAnyTable("Business_Menu", isCache: false));
+                Assert.False(db.DbMaintenance.IsAnyTable("Business_Role", isCache: false));
                 Assert.False(db.DbMaintenance.IsAnyTable("Sys_Tenant", isCache: false));
                 Assert.False(db.DbMaintenance.IsAnyTable("Sys_User", isCache: false));
 
@@ -868,6 +879,227 @@ namespace multiple.datacenter.template.Tests
                     // 忽略 SQLite 临时目录清理延迟异常
                 }
             }
+        }
+
+        [Fact]
+        public async Task DataCenter_Initialize_SeedsBusinessMenusAndRoles_And_BusinessRbacServicesWorkOnDataCenterDb()
+        {
+            using var factory = new TemplateApiFactory();
+            using var client = factory.CreateClient();
+
+            // 1. 初始化数据中心，确认所有业务用户及业务 RBAC 表全部建在数据中心库中并幂等初始化默认菜单与 business_admin 角色
+            var dcInitEnv = await ReadEnvelopeAsync(await client.PostAsJsonAsync("/api/DataCenter/init", new { }));
+            Assert.True(dcInitEnv.GetProperty("success").GetBoolean(), dcInitEnv.ToString());
+            var dcInitData = dcInitEnv.GetProperty("data");
+            var dcTables = dcInitData
+                .GetProperty("initializedTables")
+                .EnumerateArray()
+                .Select(x => x.GetString())
+                .ToList();
+            Assert.Contains("Business_User", dcTables);
+            Assert.Contains("Business_Refresh_Token", dcTables);
+            Assert.Contains("Business_Menu", dcTables);
+            Assert.Contains("Business_Role", dcTables);
+            Assert.Contains("Business_Role_Menu", dcTables);
+            Assert.Contains("Business_User_Role", dcTables);
+            Assert.Contains("Business_User_Menu", dcTables);
+            Assert.Equal(19, dcInitData.GetProperty("defaultBusinessMenusCreatedCount").GetInt32());
+            Assert.True(dcInitData.GetProperty("defaultBusinessRoleCreated").GetBoolean());
+            Assert.Equal("business_admin", dcInitData.GetProperty("defaultBusinessRoleCode").GetString());
+
+            // 1.1 重复初始化保持幂等
+            var reInitEnv = await ReadEnvelopeAsync(await client.PostAsJsonAsync("/api/DataCenter/init", new { }));
+            Assert.True(reInitEnv.GetProperty("success").GetBoolean(), reInitEnv.ToString());
+            Assert.Equal(0, reInitEnv.GetProperty("data").GetProperty("defaultBusinessMenusCreatedCount").GetInt32());
+            Assert.False(reInitEnv.GetProperty("data").GetProperty("defaultBusinessRoleCreated").GetBoolean());
+
+            var adminLogin = await LoginAsync(client, "admin", "Admin@123");
+            var adminToken = adminLogin.GetProperty("accessToken").GetString()!;
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            // 2. 账套初始化仅创建业务数据表（如 Material），不再在账套库建 Business_Menu / Business_Role
+            var createTenantEnv = await ReadEnvelopeAsync(await client.PostAsJsonAsync("/api/SysTenant", new
+            {
+                tenantCode = "acct-menu-01",
+                tenantName = "物料业务测试账套",
+                databaseName = "tenant_acct_menu_01",
+                autoInitializeDatabase = false,
+                isEnabled = true
+            }));
+            Assert.True(createTenantEnv.GetProperty("success").GetBoolean(), createTenantEnv.ToString());
+            var tenantId = createTenantEnv.GetProperty("data").GetProperty("id").GetString()!;
+
+            var tenantInitEnv = await ReadEnvelopeAsync(await client.PostAsync($"/api/SysTenant/{tenantId}/init", null));
+            Assert.True(tenantInitEnv.GetProperty("success").GetBoolean(), tenantInitEnv.ToString());
+            var tenantTables = tenantInitEnv.GetProperty("data")
+                .GetProperty("initializedTables")
+                .EnumerateArray()
+                .Select(x => x.GetString())
+                .ToList();
+            Assert.Contains("Material", tenantTables);
+            Assert.DoesNotContain("Business_Menu", tenantTables);
+            Assert.DoesNotContain("Business_Role", tenantTables);
+
+            // 3. 即使切换到业务账套上下文，IBusinessMenuService / IBusinessRoleService / IBusinessPermissionService 仍稳定路由到数据中心库
+            using var scope = factory.Services.CreateScope();
+            var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+            tenantContext.TenantId = "acct-menu-01";
+
+            var menuService = scope.ServiceProvider.GetRequiredService<IBusinessMenuService>();
+            var tree = await menuService.GetMenuTreeAsync();
+
+            var basicInfoNode = Assert.Single(tree, m => m.MenuCode == "business:basic-info");
+            Assert.Equal("基础信息", basicInfoNode.MenuName);
+            Assert.Equal(1, basicInfoNode.MenuType);
+
+            var materialNode = Assert.Single(basicInfoNode.Children, m => m.MenuCode == "business:basic-info:material");
+            Assert.Equal("物料管理", materialNode.MenuName);
+            Assert.Equal(2, materialNode.MenuType);
+            Assert.Equal("/basic-info/material", materialNode.RoutePath);
+            Assert.Equal("basic-info/material/index", materialNode.Component);
+            Assert.Equal("business:material:list", materialNode.PermCode);
+
+            var buttonMenuCodes = materialNode.Children.Select(c => c.MenuCode).ToList();
+            Assert.Contains("business:basic-info:material:create", buttonMenuCodes);
+            Assert.Contains("business:basic-info:material:update", buttonMenuCodes);
+            Assert.Contains("business:basic-info:material:delete", buttonMenuCodes);
+            Assert.Contains("business:basic-info:material:disable", buttonMenuCodes);
+
+            var buttonPermCodes = materialNode.Children.Select(c => c.PermCode).ToList();
+            Assert.Equal(4, buttonPermCodes.Count);
+            Assert.Contains("business:material:create", buttonPermCodes);
+            Assert.Contains("business:material:update", buttonPermCodes);
+            Assert.Contains("business:material:delete", buttonPermCodes);
+            Assert.Contains("business:material:disable", buttonPermCodes);
+
+            // 4.1 验证业务菜单新增、防重、防环路与含子节点删除保护
+            var createdDir = await menuService.CreateAsync(new BusinessMenuSaveDto
+            {
+                ParentId = 0,
+                MenuCode = "business:warehouse",
+                MenuName = "仓储管理",
+                MenuType = 1,
+                RoutePath = "/warehouse",
+                SortOrder = 2,
+                IsVisible = true,
+                IsEnabled = true
+            });
+            Assert.True(createdDir.Id > 0);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => menuService.CreateAsync(new BusinessMenuSaveDto
+            {
+                ParentId = 0,
+                MenuCode = "business:warehouse",
+                MenuName = "重复编码",
+                MenuType = 1
+            }));
+
+            var createdChild = await menuService.CreateAsync(new BusinessMenuSaveDto
+            {
+                ParentId = createdDir.Id,
+                MenuCode = "business:warehouse:stock",
+                MenuName = "库存查询",
+                MenuType = 2,
+                RoutePath = "/warehouse/stock",
+                Component = "warehouse/stock/index",
+                PermCode = "business:stock:list",
+                SortOrder = 1,
+                IsVisible = true,
+                IsEnabled = true
+            });
+
+            await Assert.ThrowsAsync<ArgumentException>(() => menuService.UpdateAsync(createdDir.Id, new BusinessMenuSaveDto
+            {
+                ParentId = createdChild.Id,
+                MenuCode = "business:warehouse",
+                MenuName = "仓储管理",
+                MenuType = 1
+            }));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => menuService.DeleteAsync(createdDir.Id));
+
+            var deletedCount = await menuService.DeleteBatchAsync([createdDir.Id, createdChild.Id]);
+            Assert.Equal(2, deletedCount);
+
+            // 5. 验证业务权限管理（业务角色、角色-菜单绑定、业务用户-角色/直授菜单绑定、权限聚合与级联清理）
+            var createBizUserEnv = await ReadEnvelopeAsync(await client.PostAsJsonAsync("/api/BusinessUser", new
+            {
+                userLoginName = "biz_perm_alice",
+                userPassword = "AlicePassword@123",
+                userShowName = "业务权限测试用户",
+                isEnabled = true
+            }));
+            Assert.True(createBizUserEnv.GetProperty("success").GetBoolean(), createBizUserEnv.ToString());
+            var bizUserId = long.Parse(createBizUserEnv.GetProperty("data").GetProperty("id").GetString()!);
+
+            var roleService = scope.ServiceProvider.GetRequiredService<IBusinessRoleService>();
+            var permService = scope.ServiceProvider.GetRequiredService<IBusinessPermissionService>();
+
+            // 5.1 账套初始化默认创建了 business_admin 角色并绑定全部 19 条默认业务菜单
+            var allRoles = await roleService.QueryListAsync();
+            var defaultAdminRole = Assert.Single(allRoles, r => r.RoleCode == "business_admin");
+            Assert.Equal(19, defaultAdminRole.MenuIds.Count);
+            var adminRoleMenus = await roleService.GetRoleMenusAsync(defaultAdminRole.Id);
+            Assert.Equal(19, adminRoleMenus.MenuIds.Count);
+            Assert.Contains(adminRoleMenus.MenuTree, n => n.MenuCode == "business:system");
+            Assert.Contains(adminRoleMenus.MenuTree, n => n.MenuCode == "business:basic-info");
+
+            // 5.2 新建自定义业务角色并绑定“物料管理”页面菜单（MenuType=2），同时为用户直授“新增物料”按钮（MenuType=3）
+            var materialCreateBtn = Assert.Single(materialNode.Children, c => c.PermCode == "business:material:create");
+            var operatorRole = await roleService.CreateAsync(new BusinessRoleSaveDto
+            {
+                RoleCode = "material_viewer",
+                RoleName = "物料查看员",
+                DataScope = 1,
+                SortOrder = 2,
+                IsEnabled = true,
+                MenuIds = [materialNode.Id]
+            });
+            Assert.Equal([materialNode.Id], operatorRole.MenuIds);
+
+            await permService.AssignUserRolesAsync(bizUserId, [operatorRole.Id]);
+            var permResult = await permService.AssignUserMenusAsync(bizUserId, [materialCreateBtn.Id]);
+
+            Assert.Equal([operatorRole.Id], permResult.RoleIds);
+            Assert.Contains("material_viewer", permResult.RoleCodes);
+            Assert.Equal([materialCreateBtn.Id], permResult.DirectMenuIds);
+            Assert.Contains("business:material:list", permResult.Permissions);
+            Assert.Contains("business:material:create", permResult.Permissions);
+            Assert.DoesNotContain("business:material:delete", permResult.Permissions);
+            Assert.Equal(["business:material:create"], permResult.ButtonPermissions);
+
+            Assert.True(await permService.HasPermissionAsync(bizUserId, "business:material:list"));
+            Assert.True(await permService.HasPermissionAsync(bizUserId, "business:material:create"));
+            Assert.False(await permService.HasPermissionAsync(bizUserId, "business:material:delete"));
+
+            // 5.3 验证角色下业务用户跨库查询
+            var roleUsers = await roleService.GetRoleUsersAsync(operatorRole.Id);
+            var boundUser = Assert.Single(roleUsers);
+            Assert.Equal(bizUserId, boundUser.Id);
+            Assert.Equal("biz_perm_alice", boundUser.UserLoginName);
+
+            // 5.4 禁用角色后，角色继承的权限立即失效，直授菜单权限保留
+            await roleService.UpdateAsync(operatorRole.Id, new BusinessRoleSaveDto
+            {
+                RoleCode = "material_viewer",
+                RoleName = "物料查看员",
+                DataScope = 1,
+                SortOrder = 2,
+                IsEnabled = false
+            });
+            var afterDisableRole = await permService.GetUserPermissionsAsync(bizUserId);
+            Assert.DoesNotContain("business:material:list", afterDisableRole.Permissions);
+            Assert.Contains("business:material:create", afterDisableRole.Permissions);
+
+            // 5.5 软删除角色会级联清理角色-用户与角色-菜单关联
+            Assert.True(await roleService.DeleteAsync(operatorRole.Id));
+            var afterDeleteRole = await permService.GetUserPermissionsAsync(bizUserId);
+            Assert.Empty(afterDeleteRole.RoleIds);
+
+            // 5.6 授予默认 business_admin 角色后具备全部权限
+            await permService.AssignUserRolesAsync(bizUserId, [defaultAdminRole.Id]);
+            Assert.True(await permService.HasPermissionAsync(bizUserId, "business:material:delete"));
+            Assert.True(await permService.HasPermissionAsync(bizUserId, "business:role:assign-menu"));
         }
 
         private static async Task<JsonElement> LoginAsync(

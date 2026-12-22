@@ -36,9 +36,11 @@ namespace multiple.datacenter.template.Common.Auth
         public IReadOnlySet<string> Permissions { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// 当前用户是否拥有超级管理员角色。
+        /// 当前用户是否拥有超级管理员或业务账套管理员角色。
         /// </summary>
-        public bool IsSuperAdmin => RoleCodes.Contains(PermissionCodes.SuperAdminRoleCode);
+        public bool IsSuperAdmin =>
+            RoleCodes.Contains(PermissionCodes.SuperAdminRoleCode) ||
+            RoleCodes.Contains(PermissionCodes.BusinessAdminRoleCode);
     }
 
     /// <summary>

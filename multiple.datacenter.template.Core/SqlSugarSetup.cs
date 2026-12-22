@@ -589,6 +589,11 @@ namespace multiple.datacenter.template.Core
         public string TenantId { get; set; } = string.Empty;
 
         /// <summary>
+        /// 租户（账套）展示名称；为空时默认使用 <see cref="TenantId"/>。
+        /// </summary>
+        public string? TenantName { get; set; }
+
+        /// <summary>
         /// 租户使用的数据库类型；为空时继承全局 DbType。
         /// </summary>
         public DbType? DbType { get; set; }

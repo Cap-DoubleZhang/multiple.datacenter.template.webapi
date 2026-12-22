@@ -5,6 +5,7 @@ using multiple.datacenter.template.Core;
 using multiple.datacenter.template.IService;
 using multiple.datacenter.template.Repository;
 using multiple.datacenter.template.Service;
+using multiple.datacenter.template.Service.Business.System;
 using multiple.datacenter.template.Service.System;
 
 namespace multiple.datacenter.template.ServiceExtensions
@@ -51,7 +52,10 @@ namespace multiple.datacenter.template.ServiceExtensions
             // 4. 通过锚点类型获取 Service 程序集并批量注册业务服务（排除已单独注册的单例基础设施服务），启用属性注入与 AOP 拦截
             var servicesAssembly = typeof(SysUserService).Assembly;
             builder.RegisterAssemblyTypes(servicesAssembly)
-                .Where(t => t != typeof(UserSecurityService) && t != typeof(TenantConnectionProvider))
+                .Where(t =>
+                    t != typeof(UserSecurityService) &&
+                    t != typeof(BusinessUserSecurityService) &&
+                    t != typeof(TenantConnectionProvider))
                 .AsImplementedInterfaces()
                 .InstancePerDependency()
                 .PropertiesAutowired()

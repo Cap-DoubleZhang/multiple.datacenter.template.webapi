@@ -1,15 +1,7 @@
 using multiple.datacenter.template.Domain.BusinessEntities.BasicInformation;
-using multiple.datacenter.template.Domain.SystemEntities;
 using multiple.datacenter.template.Dto.Business.BasicInformation;
-using multiple.datacenter.template.Dto.System;
 using multiple.datacenter.template.IService.Business.BasicInformation;
-using multiple.datacenter.template.IService.System;
 using multiple.datacenter.template.Repository.Business.BasicInformation;
-using multiple.datacenter.template.Repository.System;
-using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Text;
 
 namespace multiple.datacenter.template.Service.Business.BasicInformation
 {
@@ -17,14 +9,14 @@ namespace multiple.datacenter.template.Service.Business.BasicInformation
           IMaterialService
     {
         /// <summary>
-        /// 业务用户仓储实例。
+        /// 物料仓储实例。
         /// </summary>
         private readonly IMaterialRepository _materialRepository;
 
         /// <summary>
-        /// 初始化业务用户服务实例。
+        /// 初始化物料服务实例。
         /// </summary>
-        /// <param name="materialRepository">业务用户仓储</param>
+        /// <param name="materialRepository">物料仓储</param>
         public MaterialService(IMaterialRepository materialRepository)
             : base(materialRepository)
         {
@@ -56,7 +48,7 @@ namespace multiple.datacenter.template.Service.Business.BasicInformation
             // 2. 校验所有目标主键均为正整数
             if (idList.Any(id => id <= 0))
             {
-                throw new ArgumentException("用户 ID 必须为正整数。", nameof(ids));
+                throw new ArgumentException("物料 ID 必须为正整数。", nameof(ids));
             }
 
             return await _materialRepository.UpdateEnabledStatusBatchAsync(idList, isEnabled, cancellationToken);
