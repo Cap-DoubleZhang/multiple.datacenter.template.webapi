@@ -291,6 +291,11 @@ namespace multiple.datacenter.template.Common.Auth
         public const string BusinessMaterialList = "business:material:list";
 
         /// <summary>
+        /// 物料管理详情权限标识。
+        /// </summary>
+        public const string BusinessMaterialDetail = "business:material:detail";
+
+        /// <summary>
         /// 物料管理新增权限标识。
         /// </summary>
         public const string BusinessMaterialCreate = "business:material:create";

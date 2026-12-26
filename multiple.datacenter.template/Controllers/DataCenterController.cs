@@ -820,6 +820,25 @@ namespace multiple.datacenter.template.Controllers
             menuIds.Add(materialMenu.Id);
             if (materialMenu.Created) createdCount++;
 
+            // 2.1.1 物料详情（隐藏子页面）
+            var materialDetailMenu = await EnsureBusinessMenuAsync(new BusinessMenuSaveDto
+            {
+                ParentId = materialMenu.Id,
+                MenuCode = "business:basic-info:material:detail",
+                MenuName = "物料详情",
+                MenuType = 2,
+                RoutePath = "/basic-info/material/detail/:id",
+                Component = "basic-info/material/detail",
+                PermCode = PermissionCodes.BusinessMaterialDetail,
+                Icon = "Document",
+                SortOrder = 5,
+                IsVisible = false,
+                IsEnabled = true,
+                Descripts = "物料详情页"
+            });
+            menuIds.Add(materialDetailMenu.Id);
+            if (materialDetailMenu.Created) createdCount++;
+
             // 3. 三级按钮权限
             var buttons = new[]
             {

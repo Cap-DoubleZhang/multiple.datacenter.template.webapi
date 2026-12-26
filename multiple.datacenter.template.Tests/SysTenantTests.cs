@@ -903,7 +903,7 @@ namespace multiple.datacenter.template.Tests
             Assert.Contains("Business_Role_Menu", dcTables);
             Assert.Contains("Business_User_Role", dcTables);
             Assert.Contains("Business_User_Menu", dcTables);
-            Assert.Equal(19, dcInitData.GetProperty("defaultBusinessMenusCreatedCount").GetInt32());
+            Assert.Equal(20, dcInitData.GetProperty("defaultBusinessMenusCreatedCount").GetInt32());
             Assert.True(dcInitData.GetProperty("defaultBusinessRoleCreated").GetBoolean());
             Assert.Equal("business_admin", dcInitData.GetProperty("defaultBusinessRoleCode").GetString());
 
@@ -959,13 +959,22 @@ namespace multiple.datacenter.template.Tests
             Assert.Equal("basic-info/material/index", materialNode.Component);
             Assert.Equal("business:material:list", materialNode.PermCode);
 
-            var buttonMenuCodes = materialNode.Children.Select(c => c.MenuCode).ToList();
+            var materialDetailNode = Assert.Single(materialNode.Children, m => m.MenuCode == "business:basic-info:material:detail");
+            Assert.Equal("物料详情", materialDetailNode.MenuName);
+            Assert.Equal(2, materialDetailNode.MenuType);
+            Assert.Equal("/basic-info/material/detail/:id", materialDetailNode.RoutePath);
+            Assert.Equal("basic-info/material/detail", materialDetailNode.Component);
+            Assert.Equal("business:material:detail", materialDetailNode.PermCode);
+            Assert.False(materialDetailNode.IsVisible);
+
+            var materialButtons = materialNode.Children.Where(c => c.MenuType == 3).ToList();
+            var buttonMenuCodes = materialButtons.Select(c => c.MenuCode).ToList();
             Assert.Contains("business:basic-info:material:create", buttonMenuCodes);
             Assert.Contains("business:basic-info:material:update", buttonMenuCodes);
             Assert.Contains("business:basic-info:material:delete", buttonMenuCodes);
             Assert.Contains("business:basic-info:material:disable", buttonMenuCodes);
 
-            var buttonPermCodes = materialNode.Children.Select(c => c.PermCode).ToList();
+            var buttonPermCodes = materialButtons.Select(c => c.PermCode).ToList();
             Assert.Equal(4, buttonPermCodes.Count);
             Assert.Contains("business:material:create", buttonPermCodes);
             Assert.Contains("business:material:update", buttonPermCodes);
@@ -1035,12 +1044,12 @@ namespace multiple.datacenter.template.Tests
             var roleService = scope.ServiceProvider.GetRequiredService<IBusinessRoleService>();
             var permService = scope.ServiceProvider.GetRequiredService<IBusinessPermissionService>();
 
-            // 5.1 账套初始化默认创建了 business_admin 角色并绑定全部 19 条默认业务菜单
+            // 5.1 账套初始化默认创建了 business_admin 角色并绑定全部 20 条默认业务菜单
             var allRoles = await roleService.QueryListAsync();
             var defaultAdminRole = Assert.Single(allRoles, r => r.RoleCode == "business_admin");
-            Assert.Equal(19, defaultAdminRole.MenuIds.Count);
+            Assert.Equal(20, defaultAdminRole.MenuIds.Count);
             var adminRoleMenus = await roleService.GetRoleMenusAsync(defaultAdminRole.Id);
-            Assert.Equal(19, adminRoleMenus.MenuIds.Count);
+            Assert.Equal(20, adminRoleMenus.MenuIds.Count);
             Assert.Contains(adminRoleMenus.MenuTree, n => n.MenuCode == "business:system");
             Assert.Contains(adminRoleMenus.MenuTree, n => n.MenuCode == "business:basic-info");
 

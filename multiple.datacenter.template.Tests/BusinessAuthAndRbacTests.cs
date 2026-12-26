@@ -33,7 +33,7 @@ namespace multiple.datacenter.template.Tests
             Assert.Contains("Business_Role_Menu", dcTables);
             Assert.Contains("Business_User_Role", dcTables);
             Assert.Contains("Business_User_Menu", dcTables);
-            Assert.Equal(19, dcInitData.GetProperty("defaultBusinessMenusCreatedCount").GetInt32());
+            Assert.Equal(20, dcInitData.GetProperty("defaultBusinessMenusCreatedCount").GetInt32());
             Assert.True(dcInitData.GetProperty("defaultBusinessRoleCreated").GetBoolean());
 
             var sysAdminLogin = await LoginSysAdminAsync(dcClient);
@@ -117,7 +117,9 @@ namespace multiple.datacenter.template.Tests
             Assert.Equal("acct-biz-01", adminBizLogin.GetProperty("tenantId").GetString());
             Assert.Contains("business_admin", adminBizLogin.GetProperty("roleCodes").EnumerateArray().Select(x => x.GetString()));
             Assert.Contains("business:material:list", adminBizLogin.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()));
+            Assert.Contains("business:material:detail", adminBizLogin.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()));
             Assert.Contains("business:material:create", adminBizLogin.GetProperty("buttonPermissions").EnumerateArray().Select(x => x.GetString()));
+            Assert.DoesNotContain("business:material:detail", adminBizLogin.GetProperty("buttonPermissions").EnumerateArray().Select(x => x.GetString()));
             Assert.True(adminBizLogin.GetProperty("menuTree").GetArrayLength() >= 2);
 
             bizClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminBizToken);
